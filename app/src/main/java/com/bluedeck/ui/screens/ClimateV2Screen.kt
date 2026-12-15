@@ -417,7 +417,7 @@ internal fun ClimateCar(
     // footprint, then the photo takes over. Seat glows and tap targets stay on top either way.
     val photoAlpha by androidx.compose.animation.core.animateFloatAsState(
         if (!com.bluedeck.ui.car3d.Car3DHost.ready || com.bluedeck.ui.car3d.Car3DHost.photoShown) 1f else 0f,
-        androidx.compose.animation.core.tween(700), label = "climatePhoto"
+        androidx.compose.animation.core.tween(400), label = "climatePhoto"
     )
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val bw = maxWidth.value
