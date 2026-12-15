@@ -1,6 +1,13 @@
 package com.bluedeck.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.alpha
+import com.bluedeck.ui.car3d.Car3DConfig
+import com.bluedeck.ui.car3d.Car3DFrame
+import com.bluedeck.ui.car3d.Car3DHost
+import com.bluedeck.ui.car3d.Car3DView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -161,9 +168,19 @@ fun TopDownCar(
             fun py(y: Float) = h * (y / FH)
             val carMod = Modifier.offset(px(pad), 0.dp).width(px(TOP_W)).fillMaxHeight()
 
-            // glows sit under the photo's interior so they read as light on the seat
-            photo?.let { Image(bitmap = it, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = carMod) }
-            highlight?.let { Image(bitmap = it, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = carMod) }
+            // The shared 3D car glides here from the Home view and drops its roof. Once it settles
+            // with everything closed, the page fades its canvas and this photo (same footprint)
+            // shows through; while anything is open, the 3D car shows it instead.
+            val photoAlpha by animateFloatAsState(
+                if (!Car3DHost.ready || Car3DHost.photoShown) 1f else 0f, tween(450), label = "topPhoto"
+            )
+            photo?.let { Image(bitmap = it, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = carMod.alpha(photoAlpha)) }
+            highlight?.let { Image(bitmap = it, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = carMod.alpha(photoAlpha)) }
+            Car3DView(
+                Car3DConfig(view = "top", frame = Car3DFrame(pad / fw, 0f, TOP_W / fw, 1f), photoMode = true, paint = paint),
+                status,
+                Modifier.fillMaxSize()
+            )
 
             Canvas(Modifier.fillMaxSize()) {
                 val s = size.width / fw
@@ -189,8 +206,9 @@ fun TopDownCar(
                 }
 
                 // charge cable: same curve language as the Home hero, fading as it leaves the car
-                if (plugged) {
-                    val a = if (charging) 1f else 0.55f
+                // the 3D car draws its own plug and cable, so this one only rides along with the photo
+                if (plugged && photoAlpha > 0f) {
+                    val a = (if (charging) 1f else 0.55f) * photoAlpha
                     val p0 = o(PORT)
                     val path = Path().apply {
                         moveTo(p0.x, p0.y)

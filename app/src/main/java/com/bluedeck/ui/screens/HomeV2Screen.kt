@@ -283,7 +283,9 @@ fun HomeV2Screen(
                         charging = charging,
                         paintOverride = paintOverride,
                         customImageUri = customImageUri,
-                        onChoosePaint = { showPaint = true }
+                        onChoosePaint = { showPaint = true },
+                        live3d = true,
+                        status3d = status
                     )
                 }
                 item {
@@ -634,7 +636,10 @@ internal fun HeroCar(
     charging: Boolean,
     paintOverride: String?,
     onChoosePaint: (() -> Unit)?,
-    customImageUri: String? = null
+    customImageUri: String? = null,
+    // when given (Home), the Ioniq 5 is the live 3D car: handles, doors and trunk follow it
+    live3d: Boolean = false,
+    status3d: com.bluedeck.data.models.VehicleStatusData? = null
 ) {
     val context = LocalContext.current
     val ioniq5 = isIoniq5Render(vehicle)
@@ -677,7 +682,13 @@ internal fun HeroCar(
         contentAlignment = Alignment.Center
     ) {
         val bmp = bitmap
+        val use3d = ioniq5 && live3d && customImageUri.isNullOrBlank()
         when {
+            use3d -> com.bluedeck.ui.car3d.Car3DView(
+                com.bluedeck.ui.car3d.Car3DConfig(view = "hero", paint = target ?: 0xFF254A9E.toInt()),
+                status3d,
+                Modifier.fillMaxSize().semantics { contentDescription = description }
+            )
             customBitmap != null -> Image(
                 bitmap = customBitmap!!,
                 contentDescription = description,

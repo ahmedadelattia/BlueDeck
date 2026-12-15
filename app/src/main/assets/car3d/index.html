@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ioniq 5 3D demo</title>
+<meta name="claude:search" content="Interactive 3D car viewer for an electric hatchback. Tap to lock or unlock and the flush door handles pop out, open each door or the trunk and watch them swing, and switch between a three-quarter main view and a bird's-eye top-down view with a smooth camera move. Dark, car-app style interface with the car filling the screen.">
+<style>
+:root{color-scheme:dark;--bg:#0e0f11;--ink:#f2f3f5;--mute:#9a9ea6;--chip:#1c1e22;--line:#2a2d33;--on:#f2f3f5;--onink:#0e0f11}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(120% 70% at 50% 62%,#24272c 0%,var(--bg) 62%);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0}
+canvas{display:block;width:100%;height:100%;touch-action:none;transition:opacity .45s}
+#photo{position:absolute;left:0;top:0;opacity:0;transition:opacity .45s;pointer-events:none;max-width:none}
+header{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;pointer-events:none}
+header>*{pointer-events:auto}
+h1{margin:0;font-size:20px;font-weight:600;letter-spacing:-.01em}
+#st{display:block;font-size:13px;color:var(--mute);font-weight:400}
+.seg{display:flex;background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:3px}
+.seg button{border:0;background:none;color:var(--mute);font:500 14px Inter,sans-serif;padding:0 14px;height:38px;border-radius:999px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--on);color:var(--onink)}
+footer{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(14px + env(safe-area-inset-bottom));display:grid;gap:10px;justify-items:center}
+.row{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;max-width:620px}
+.chip{height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--chip);color:var(--ink);font:500 14px Inter,sans-serif;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--on);color:var(--onink);border-color:var(--on)}
+#lock{height:48px;min-width:180px;font-size:15px}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#credit{font-size:13px;color:var(--mute);text-align:center;max-width:620px}
+#credit a{color:var(--mute)}
+html.embed body{background:transparent}html.embed header,html.embed footer,html.embed #load,html.embed #photo{display:none}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px;pointer-events:none}
+</style>
+<script>
+{const h=location.hostname,local=/^(127\.0\.0\.1|localhost)$/.test(h),app=h==='appassets.androidplatform.net';
+if(new URLSearchParams(location.search).has('embed'))document.documentElement.classList.add('embed');
+const base=app?'./three/':local?'../node_modules/three/':'https://cdn.jsdelivr.net/npm/three@0.170.0/';
+const s=document.createElement('script');s.type='importmap';
+s.textContent=JSON.stringify({imports:{three:base+'build/three.module.js','three/addons/':base+'examples/jsm/'}});
+document.currentScript.after(s);}
+</script>
+</head>
+<body>
+<div id="stage"><img id="photo" alt=""></div>
+<div id="load">Loading car… <span id="pct"></span></div>
+<header>
+  <div><h1>Ioniq 5</h1><span id="st">Locked · all closed</span></div>
+  <div class="seg" role="group" aria-label="Camera">
+    <button id="vHero" aria-pressed="true">Main</button>
+    <button id="vTop" aria-pressed="false">Top down</button>
+  </div>
+</header>
+<footer>
+  <button class="chip" id="lock" aria-pressed="false">Unlock</button>
+  <div class="row" id="parts"></div>
+  <div id="credit">Based on <a href="https://sketchfab.com/3d-models/hyundai-ioniq-5-lowpoly-675e78311e8440d88714bd212cb7a8fb">“Hyundai Ioniq 5 - Lowpoly”</a> by <a href="https://sketchfab.com/andikapratamaw">andikapratamaw</a>, <a href="http://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, modified (cut into doors, trunk and handles). Drag to orbit.</div>
+</footer>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+{
+const stage=document.getElementById('stage'),Q=new URLSearchParams(location.search),EMBED=Q.has('embed');
+const bridge=window.Car3DBridge||null;let FRAME=null,PHOTO_MODE=false,offX=0,offY=0;
+const R=new THREE.WebGLRenderer({antialias:true,alpha:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.outputColorSpace=THREE.SRGBColorSpace;R.toneMapping=THREE.ACESFilmicToneMapping;R.localClippingEnabled=true;
+stage.appendChild(R.domElement);
+const scene=new THREE.Scene();
+scene.environment=new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(),0.04).texture;
+const sun=new THREE.DirectionalLight(0xffffff,1.6);sun.position.set(3,6,4);scene.add(sun);
+const cam=new THREE.PerspectiveCamera(30,1,0.1,100);
+const ctl=new OrbitControls(cam,R.domElement);ctl.enablePan=false;ctl.minDistance=4;ctl.maxDistance=60;ctl.maxPolarAngle=Math.PI*0.49;if(EMBED)ctl.enabled=false;
+const D=THREE.MathUtils.degToRad, reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let need=true;const ask=()=>{need=true};ctl.addEventListener('change',ask);
+
+// ---------- camera presets ----------
+const VIEWS={hero:{az:52,el:12,fov:30,t:[0,0.72,0.1]},charge:{az:-125,el:12,fov:30,t:[0,0.72,-0.1]},   // plugged in: the hero turns to the port side
+  top:{az:180,el:89.5,fov:12,t:[0,0.6,0.2]}};   // narrow lens up top: nearly flat, like the photo
+let view='hero', camTw=null;
+function band(){if(EMBED){const h=stage.clientHeight;return {h,t:0,b:0,f:h};}const h=stage.clientHeight,t=document.querySelector('header').offsetHeight,b=document.querySelector('footer').offsetHeight;return {h,t,b,f:Math.max(120,h-t-b)};}
+function fitDist(v){const fv=VIEWS[v].fov,a=cam.aspect,{h,f}=band(),tv=Math.tan(D(fv)/2)*f/h,th=Math.tan(D(fv)/2)*a;
+  if(v==='top')return Math.max(2.75/tv,1.45/th);
+  return EMBED?Math.max(5.5,3.0/th,1.3/tv):Math.max(8,2.75/th,1.3/tv);}
+function setOff(x,y){offX=x;offY=y;const w=stage.clientWidth,h=stage.clientHeight;cam.setViewOffset(w,h,x,y,w,h);cam.updateProjectionMatrix();}
+function bandOff(){const {h,t,b}=band();return [0,-((t+(h-t-b)/2)-h/2)];}
+function offset(){const o=bandOff();setOff(o[0],o[1]);}
+// in the app the top-down view must land exactly on the status card's photo: FRAME is the photo's box in
+// this viewport (fractions); solve distance and image offset so the car's footprint fills the photo's footprint
+function topFrame(){const W=stage.clientWidth,H=stage.clientHeight,P=VIEWS.top,fv=P.fov;
+  const save={p:cam.position.clone(),f:cam.fov,t:ctl.target.clone(),ox:offX,oy:offY};
+  const tgt=new THREE.Vector3(0,MD.y,(MD.zf+MD.zr)/2);
+  const wantH=FRAME.h*H*(PH.y1-PH.y0)/PH.h,cx=(FRAME.x+FRAME.w*(PH.x0+PH.x1)/2/PH.w)*W,cy=(FRAME.y+FRAME.h*(PH.y0+PH.y1)/2/PH.h)*H;
+  cam.fov=fv;cam.clearViewOffset();cam.updateProjectionMatrix();
+  let d=(MD.zf-MD.zr)/(2*Math.tan(D(fv)/2))*H/wantH;
+  const pr=p=>{const v=new THREE.Vector3(...p).project(cam);return [(v.x+1)/2*W,(1-v.y)/2*H];};
+  for(let i=0;i<2;i++){place(D(P.az),D(P.el),d,tgt);cam.updateMatrixWorld();const a=pr([0,MD.y,MD.zf]),b=pr([0,MD.y,MD.zr]);d*=Math.abs(b[1]-a[1])/wantH;}
+  place(D(P.az),D(P.el),d,tgt);cam.updateMatrixWorld();const c=pr([0,MD.y,(MD.zf+MD.zr)/2]);
+  const res={d,t:tgt,off:[c[0]-cx,c[1]-cy]};
+  cam.position.copy(save.p);cam.fov=save.f;ctl.target.copy(save.t);setOff(save.ox,save.oy);cam.lookAt(save.t);
+  return res;}
+function pose(v){if(v==='hero'&&st.plugged)v='charge';if(v==='top'&&FRAME){const r=topFrame();return {d:r.d,t:r.t,off:r.off};}
+  return {d:fitDist(v),t:new THREE.Vector3(...VIEWS[v].t),off:bandOff()};}
+function sph(){const off=cam.position.clone().sub(ctl.target),d=off.length();
+  return {az:Math.atan2(off.x,off.z),el:Math.asin(off.y/d),d,t:ctl.target.clone()};}
+function place(az,el,d,t){ctl.target.copy(t);cam.position.set(t.x+d*Math.cos(el)*Math.sin(az),t.y+d*Math.sin(el),t.z+d*Math.cos(el)*Math.cos(az));cam.lookAt(t);}
+function setView(v,anim=true){if(EMBED&&anim){requestAnimationFrame(()=>requestAnimationFrame(()=>setViewNow(v,true)));return;}setViewNow(v,anim);}
+function setViewNow(v,anim=true){view=v;const P=VIEWS[v==='hero'&&st.plugged?'charge':v],ps=pose(v),to={az:D(P.az),el:D(P.el),d:ps.d,t:ps.t,off:ps.off};
+  vHero.setAttribute('aria-pressed',v==='hero');vTop.setAttribute('aria-pressed',v==='top');
+  to.fov=P.fov;if(!anim||reduce){cam.fov=P.fov;setOff(...to.off);place(to.az,to.el,to.d,to.t);ctl.update();ask();return;}
+  const fr=sph();fr.fov=cam.fov;fr.off=[offX,offY];orbited=false;let da=to.az-fr.az;da=((da+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
+  camTw={fr,to,da,t0:performance.now(),dur:1200};ctl.enabled=false;ask();}
+
+// ---------- car rig ----------
+const parts={},PORT={};let lastPlug=null;   // key -> {o, axis, ang, v, t, dur}
+const clip=new THREE.Plane(new THREE.Vector3(0,-1,0),3);let clipV=3;   // top-down view slices the roof off at the belt line
+const PAINT=[],HEAD=[],HEADM=[],TAIL=[],TGM=[],GLOW=[];let glowV=0,orbited=false,photoOn=false;let tgClip=true;let flashUntil=0;
+let st={unlocked:false,doors:{FL:0,FR:0,RL:0,RR:0},trunk:0,lights:0,plugged:0,charging:0,soc:0};
+function rig(root){
+  const meshes=[];root.traverse(o=>{if(o.isMesh)meshes.push(o)});
+  const nm=m=>m.name+'|'+(m.parent?m.parent.name:'');
+  const dark=new THREE.MeshStandardMaterial({color:0x1d1e21,roughness:0.9,side:THREE.BackSide});
+  const trimM=new THREE.MeshStandardMaterial({color:0x4a4c52,roughness:0.8,side:THREE.DoubleSide});
+  const doorM=new THREE.MeshStandardMaterial({color:0xc9cbcd,roughness:0.75,side:THREE.DoubleSide});
+  for(const m of meshes){
+    m.material.side=THREE.DoubleSide;
+    if(nm(m).startsWith('int_')||nm(m).includes('|int_'))continue;
+    if(nm(m).includes('_pocket')){m.material=new THREE.MeshStandardMaterial({color:0x08090a,roughness:0.9,side:THREE.DoubleSide});continue;}
+    if(nm(m).includes('handlewall')){m.material=m.material.clone();continue;}
+    if(nm(m).includes('light_head')){m.material=m.material.clone();m.material.color=new THREE.Color(0x8d9096);m.material.emissive=new THREE.Color(0xfff6e8);m.material.emissiveIntensity=0;HEAD.push(m.material);HEADM.push(m);continue;}
+    if(nm(m).includes('tailgate_light')){m.material=m.material.clone();m.material.emissive=new THREE.Color(0xff2020);m.material.emissiveMap=m.material.map;m.material.emissiveIntensity=0;TAIL.push(m.material);}
+    if(nm(m).includes('_in__')){m.material=nm(m).includes('door_')?doorM:trimM;continue;}
+    if(nm(m).includes('_handle')){m.material=m.material.clone();m.material.polygonOffset=true;m.material.polygonOffsetFactor=-2;m.material.polygonOffsetUnits=-8;}
+    m.material.side=THREE.FrontSide;m.add(new THREE.Mesh(m.geometry,dark));
+  }
+  for(const m of meshes)if(/__Object_0$/.test(m.name)&&!m.name.includes('_pocket')&&!/^int_|_in__/.test(m.name)){if(!PAINT.includes(m.material)){PAINT.push(m.material);}}
+  root.updateMatrixWorld(true);
+  const pick=p=>meshes.filter(m=>m.name.startsWith(p)||(m.parent&&m.parent.name.startsWith(p)));
+  const pivot=(x,y,z)=>{const p=new THREE.Object3D();p.position.set(x,y,z);root.add(p);p.updateMatrixWorld(true);return p;};
+  for(const id of ['FL','FR','RL','RR']){
+    // flush handle: pivots 20% in from its front end, rear swings out 22 deg
+    const hs=pick('door_'+id+'_handle'), dec=hs.find(m=>!nm(m).includes('handlewall'));
+    const g=dec.geometry,pa=g.attributes.position,na=g.attributes.normal,n=new THREE.Vector3();
+    for(let i=0;i<na.count;i++)n.add(new THREE.Vector3().fromBufferAttribute(na,i));
+    n.normalize().transformDirection(dec.matrixWorld);
+    let front=null,rear=null;
+    for(let i=0;i<pa.count;i++){const p=new THREE.Vector3().fromBufferAttribute(pa,i).applyMatrix4(dec.matrixWorld);
+      if(!front||p.z>front.z)front=p;if(!rear||p.z<rear.z)rear=p;}
+    const axis=new THREE.Vector3(0,1,0).sub(n.clone().multiplyScalar(n.y)).normalize();
+    const pp=front.clone().lerp(rear,0.20),hp=pivot(pp.x,pp.y,pp.z);
+    let ang=D(22);if(rear.clone().sub(pp).applyAxisAngle(axis,ang).dot(n)<0)ang=-ang;
+    for(const m of hs)hp.attach(m);
+    parts['h'+id]={o:hp,axis,ang,v:0,t:0,dur:380};
+    // door (with its window and handle)
+    const L=id[1]==='L',z=id[0]==='F'?1.27:0.01,dp=pivot(L?0.92:-0.92,0.8,z);
+    for(const m of [...pick('door_'+id),...pick('win_'+id)])if(!m.name.includes('_handle')&&!(m.parent&&m.parent.name.includes('_handle')))dp.attach(m);
+    dp.attach(hp);
+    parts['d'+id]={o:dp,axis:new THREE.Vector3(0,1,0),ang:D((L?-1:1)*(id[0]==='F'?62:66)),v:0,t:0,dur:1000};
+  }
+  const tp=pivot(0,1.555,-1.02);for(const m of pick('tailgate'))tp.attach(m);
+  parts.trunk={o:tp,axis:new THREE.Vector3(1,0,0),ang:D(62),v:0,t:0,dur:1500};
+  // the hood stays shut (no use case); it is simply left in place
+  // headlight glow: soft additive sprites over each lamp cluster
+  {const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d'),gr=x.createRadialGradient(64,64,0,64,64,64);
+   gr.addColorStop(0,'rgba(255,250,240,1)');gr.addColorStop(.25,'rgba(255,245,225,.55)');gr.addColorStop(1,'rgba(255,240,220,0)');x.fillStyle=gr;x.fillRect(0,0,128,128);
+   const tex=new THREE.CanvasTexture(c);
+   for(const hm of HEADM){const p=hm.geometry.attributes.position,v=new THREE.Vector3();const sides={1:[],[-1]:[]};
+     for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(hm.matrixWorld);sides[v.x>0?1:-1].push(v.clone());}
+     for(const k in sides){const pts=sides[k];if(!pts.length)continue;const b=new THREE.Box3().setFromPoints(pts);
+       for(const f of [0.35,0.7]){const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,opacity:0}));
+         sp.position.set(b.min.x+(b.max.x-b.min.x)*f,(b.min.y+b.max.y)/2,b.max.z-0.03);sp.scale.set(0.26,0.26,1);root.add(sp);GLOW.push(sp);}}}}
+  // charge port: not in the model, so it is built onto the surface (passenger rear quarter, rear edge against the tail lamp).
+  // Shape from the real car: wide at the top under the shoulder line, narrower at the bottom, front corners well rounded.
+  {const skin=[...pick('body__'),...pick('tailgate__Object_')].filter(m=>/^(body|tailgate)__Object_\d$/.test(m.name));
+   const paintM=skin.find(m=>m.name==='body__Object_0').material,ray=new THREE.Raycaster();
+   const sides=skin.map(m=>m.material.side);skin.forEach(m=>m.material.side=THREE.DoubleSide);
+   const hit=(z,y)=>{ray.set(new THREE.Vector3(-3,y,z),new THREE.Vector3(1,0,0));const h=ray.intersectObjects(skin,false)[0];
+     if(!h)return null;const n=h.face.normal.clone().transformDirection(h.object.matrixWorld);if(n.x>0)n.negate();return {p:h.point.clone(),n};};
+   // corners (z,y) and corner radii: top rear, top front, bottom front, bottom rear
+   const K=[[-1.77,1.03,0.022],[-1.46,1.03,0.05],[-1.543,0.835,0.06],[-1.712,0.835,0.022]];
+   const O=[];for(let k=0;k<4;k++){const P=K[k],A=K[(k+3)%4],B=K[(k+1)%4],r=P[2];
+     const da=[A[0]-P[0],A[1]-P[1]],db=[B[0]-P[0],B[1]-P[1]],la=Math.hypot(...da),lb=Math.hypot(...db);
+     const p0=[P[0]+da[0]/la*r,P[1]+da[1]/la*r],p1=[P[0]+db[0]/lb*r,P[1]+db[1]/lb*r];
+     for(let i=0;i<12;i++){const t=i/11,u=1-t;O.push([u*u*p0[0]+2*u*t*P[0]+t*t*p1[0],u*u*p0[1]+2*u*t*P[1]+t*t*p1[1]]);}}
+   const Cz=O.reduce((a,q)=>a+q[0],0)/O.length,Cy=O.reduce((a,q)=>a+q[1],0)/O.length,NR=12,NO=O.length;
+   const G=[];for(let r=0;r<=NR;r++)for(let k=0;k<NO;k++){const f=r/NR;G.push(hit(Cz+(O[k][0]-Cz)*f,Cy+(O[k][1]-Cy)*f));}
+   {const miss=G.filter(g=>!g).length;if(miss)console.warn('port: surface misses',miss);for(let k=0;k<G.length;k++)if(!G[k])G[k]=G[k-1]||G.find(g=>g);}
+   const N=new THREE.Vector3();for(const g of G)N.add(g.n);N.normalize();
+   // bilinear (u along the top/bottom edges toward the front, v downward) for placing things on the panel
+   const at=(u,v)=>{const z=(1-v)*(K[0][0]+(K[1][0]-K[0][0])*u)+v*(K[3][0]+(K[2][0]-K[3][0])*u),y=(1-v)*K[0][1]+v*K[3][1];return hit(z,y)||G[0];};
+   skin.forEach((m,i)=>m.material.side=sides[i]);
+   const patch=(eps,mat)=>{const pos=[],idx=[];
+     for(const g of G){const q=g.p.clone().addScaledVector(N,eps);pos.push(q.x,q.y,q.z);}
+     for(let r=0;r<NR;r++)for(let k=0;k<NO;k++){const a=r*NO+k,b=r*NO+(k+1)%NO,c=a+NO,d=b+NO;idx.push(a,c,b,b,c,d);}
+     const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.setIndex(idx);geo.computeVertexNormals();
+     const nn=new THREE.Vector3();for(let i=0;i<geo.attributes.normal.count;i++)nn.add(new THREE.Vector3().fromBufferAttribute(geo.attributes.normal,i));
+     if(nn.dot(N)<0){for(let k=0;k<idx.length;k+=3)[idx[k+1],idx[k+2]]=[idx[k+2],idx[k+1]];geo.setIndex(idx);}
+     // shade exactly like the body underneath: its own face normals, not smoothed ones
+     geo.setAttribute('normal',new THREE.Float32BufferAttribute(G.flatMap(g=>[g.n.x,g.n.y,g.n.z]),3));
+     const m=new THREE.Mesh(geo,mat);root.add(m);return m;};
+   const panel=patch(0.006,new THREE.MeshStandardMaterial({color:0x141518,roughness:0.55}));
+   const flap=patch(0.009,paintM);flap.add(new THREE.Mesh(flap.geometry,new THREE.MeshStandardMaterial({color:0x111214,roughness:0.8,side:THREE.BackSide})));
+   // the seam you see with the door shut
+   {const ring=G.slice(NR*NO).map(g=>g.p.clone().addScaledVector(N,0.0095));
+    const seam=new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(ring),new THREE.LineBasicMaterial({color:0x202226,transparent:true,opacity:0.75}));root.add(seam);PORT.seam=seam;}
+   // hinge along the top edge; the door lifts to nearly level, like a visor
+   const t0=hit(K[0][0]+0.02,K[0][1]).p.addScaledVector(N,0.009),t1=hit(K[1][0]-0.03,K[1][1]).p.addScaledVector(N,0.009),axis=t1.clone().sub(t0).normalize(),mid=t0.clone().lerp(t1,0.5);
+   const fp=pivot(mid.x,mid.y,mid.z);fp.attach(flap);
+   let ang=D(84);{const bot=at(0.5,1).p.clone().sub(mid);if(bot.clone().applyAxisAngle(axis,ang).dot(N)<bot.dot(N))ang=-ang;}
+   parts.port={o:fp,axis,ang,v:0,t:0,dur:800};
+   const onPanel=(u,v,e=0.0075)=>at(u,v).p.clone().addScaledVector(N,e);
+   const face=(o,p)=>{o.position.copy(p);o.lookAt(p.clone().add(N));};
+   // socket in the rear half, in its own darker recess
+   const S=onPanel(0.36,0.52);
+   const well=new THREE.Mesh(new THREE.CircleGeometry(0.052,32),new THREE.MeshStandardMaterial({color:0x0c0d0f,roughness:0.7}));face(well,onPanel(0.36,0.52,0.007));well.scale.set(1,1.15,1);root.add(well);
+   const sock=new THREE.Mesh(new THREE.CircleGeometry(0.032,28),new THREE.MeshStandardMaterial({color:0x050506,roughness:0.9}));face(sock,S);root.add(sock);
+   // charge-level blocks ahead of the socket, a staircase like the car's: 10 blocks, one per 10 %
+   const LED=[];[4,3,2,1].forEach((n,r)=>{for(let c=0;c<n;c++){const q=new THREE.Mesh(new THREE.PlaneGeometry(0.017,0.017),new THREE.MeshBasicMaterial({color:0x3a3c40}));face(q,onPanel(0.60+c*0.065,0.25+r*0.14,0.0095));root.add(q);LED.push([r,c,q]);}});
+   LED.sort((a,b)=>b[0]-a[0]||a[1]-b[1]);
+   // plug and cable
+   const plug=new THREE.Group();root.add(plug);
+   const plugM=new THREE.MeshStandardMaterial({color:0x2a2c30,roughness:0.5}),cabM=new THREE.MeshStandardMaterial({color:0x17181b,roughness:0.6});
+   const down=new THREE.Vector3(0,-1,0),q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),N);
+   const nose=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.033,0.09,24),plugM);nose.quaternion.copy(q);nose.position.copy(S).addScaledVector(N,0.045);plug.add(nose);
+   const grip=new THREE.Mesh(new THREE.BoxGeometry(0.04,0.12,0.04),plugM);grip.position.copy(S).addScaledVector(N,0.095).addScaledVector(down,0.055);grip.rotation.x=0.15;plug.add(grip);
+   const g0=S.clone().addScaledVector(N,0.10).addScaledVector(down,0.12);
+   const curve=new THREE.CatmullRomCurve3([g0,g0.clone().addScaledVector(down,0.12).addScaledVector(N,0.04),
+     new THREE.Vector3(S.x+N.x*0.42,0.40,S.z-0.06),new THREE.Vector3(S.x+N.x*0.62,0.03,S.z-0.02),new THREE.Vector3(S.x+N.x*1.2,0.015,S.z+0.25)]);
+   plug.add(new THREE.Mesh(new THREE.TubeGeometry(curve,64,0.011,10,false),cabM));
+   Object.assign(PORT,{panel,sock:well,LED,plug,sock2:sock});}
+  const isInt=o=>{for(let p=o;p;p=p.parent)if(/int_/.test(p.name))return true;return false;};
+  root.traverse(o=>{if(o.isMesh&&!isInt(o))o.material.clippingPlanes=[clip];});
+  tp.traverse(o=>{if(o.isMesh){const i=TAIL.indexOf(o.material),j=PAINT.indexOf(o.material);o.material=o.material.clone();if(i>=0)TAIL[i]=o.material;if(j>=0&&/__Object_0$/.test(o.name))PAINT.push(o.material);o.material.clippingPlanes=[clip];TGM.push(o.material);}});   // an open tailgate stays visible from above
+}
+const ease=x=>x<.5?4*x*x*x:1-(-2*x+2)**3/2;
+function apply(){
+  parts.hFL&&['FL','FR','RL','RR'].forEach(id=>{parts['h'+id].t=st.unlocked?1:0;parts['d'+id].t=st.doors[id];});
+  if(parts.trunk)parts.trunk.t=st.trunk;
+  if(parts.port)parts.port.t=st.plugged?1:0;
+  if(!!st.plugged!==lastPlug){const first=lastPlug===null;lastPlug=!!st.plugged;if(!first&&view==='hero'&&!camTw)setView('hero');else if(first&&view==='hero')setViewNow('hero',false);}
+  const open=Object.entries(st.doors).filter(([,v])=>v).map(([k])=>LABEL[k]);if(st.trunk)open.push('Trunk');
+  document.getElementById('st').textContent=(st.unlocked?'Unlocked':'Locked')+' · '+(open.length?open.join(', ')+' open':'all closed');
+  lock.textContent=st.unlocked?'Lock':'Unlock';lock.setAttribute('aria-pressed',st.unlocked);
+  for(const b of document.querySelectorAll('#parts .chip')){const k=b.dataset.k;b.setAttribute('aria-pressed',!!(k==='trunk'?st.trunk:k==='lights'?st.lights:st.doors[k]));}
+  ask();
+}
+// top-down photo (the app supplies it): lined up on the 3D car's footprint, shown once everything is closed
+const photo=document.getElementById('photo');let photoReady=false;
+// footprint of the photo's car (mirror to mirror, nose to tail) in its own pixels, and the same in model metres
+const PH={w:384,h:794,x0:12,x1:381,y0:3,y1:776},MD={x:1.0855,zf:2.479,zr:-2.074,y:1.0};
+function placePhoto(){const r=R.domElement.getBoundingClientRect(),pr=p=>{const v=new THREE.Vector3(...p).project(cam);return [(v.x+1)/2*r.width,(1-v.y)/2*r.height];};
+  const a=pr([MD.x,MD.y,MD.zf]),b=pr([-MD.x,MD.y,MD.zf]),c=pr([MD.x,MD.y,MD.zr]);
+  const L=Math.min(a[0],b[0]),Rr=Math.max(a[0],b[0]),T=Math.min(a[1],c[1]),B=Math.max(a[1],c[1]);
+  const sx=(Rr-L)/(PH.x1-PH.x0),sy=(B-T)/(PH.y1-PH.y0);
+  Object.assign(photo.style,{width:PH.w*sx+'px',height:PH.h*sy+'px',left:(L-PH.x0*sx)+'px',top:(T-PH.y0*sy)+'px'});}
+photo.onload=()=>{photoReady=true;ask();};
+ctl.addEventListener('start',()=>{orbited=true;ask();});
+// the API the app's WebView will call
+const flash=()=>{flashUntil=performance.now()+(reduce?0:900);ask();};
+window.car={flash,setPhoto(u){photoReady=false;photo.src=u;},
+  setPhotoMode(b){PHOTO_MODE=!!b;ask();},
+  setFrame(f){FRAME=f;size();if(view==='top'&&!camTw){const ps=pose('top');setOff(...ps.off);place(D(VIEWS.top.az),D(VIEWS.top.el),ps.d,ps.t);}ask();},
+  setPaint(hex){for(const m of PAINT)m.color.set(hex);ask();},setState(s){st={...st,...s,doors:{...st.doors,...(s.doors||{})}};apply();},setView,
+  look(a,e,d,t=[0,0.6,0]){camTw=null;setOff(0,0);place(D(a),D(e),d,new THREE.Vector3(...t));ask();}};
+
+// ---------- controls ----------
+const LABEL={FL:'Driver door',FR:'Passenger door',RL:'Rear left door',RR:'Rear right door'};
+document.getElementById('parts').innerHTML=[...Object.entries(LABEL),['trunk','Trunk'],['lights','Lights']].map(([k,l])=>`<button class="chip" data-k="${k}" aria-pressed="false">${l.replace(' door','')}</button>`).join('');
+document.getElementById('parts').addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;const k=b.dataset.k;
+  if(k==='lights'){st.lights=st.lights?0:1;apply();return;}
+  if(k==='trunk')st.trunk=st.trunk?0:1;else st.doors[k]=st.doors[k]?0:1;
+  if((k==='trunk'?st.trunk:st.doors[k])&&!st.unlocked){st.unlocked=true;flash();}   // opening implies unlocked
+  apply();});
+lock.addEventListener('click',()=>{st.unlocked=!st.unlocked;flash();if(!st.unlocked){for(const k in st.doors)st.doors[k]=0;st.trunk=0;}apply();});
+vHero.addEventListener('click',()=>setView('hero'));vTop.addEventListener('click',()=>setView('top'));
+
+// ---------- loop ----------
+function size(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();
+  if(!camTw){const s=sph(),ps=pose(view);setOff(...ps.off);place(s.az,s.el,ps.d,ps.t);ctl.update();}if(photoOn&&!EMBED)placePhoto();ask();}
+new ResizeObserver(size).observe(stage);
+let last=performance.now();
+function frame(now){
+  const dt=now-last;last=now;let moving=false;
+  for(const p of Object.values(parts)){
+    if(p.v!==p.t){const step=reduce?1:dt/p.dur;p.v=p.t>p.v?Math.min(p.t,p.v+step):Math.max(p.t,p.v-step);moving=true;}
+    p.o.quaternion.setFromAxisAngle(p.axis,p.ang*ease(p.v));
+  }
+  {const want=!(parts.trunk&&parts.trunk.v>0.02);if(want!==tgClip){tgClip=want;for(const m of TGM){m.clippingPlanes=want?[clip]:[];m.needsUpdate=true;}}}
+  const cT=view==='top'?1.2:3;if(clipV!==cT){const step=(reduce?9:dt/700)*1.8;clipV=cT>clipV?Math.min(cT,clipV+step):Math.max(cT,clipV-step);clip.constant=clipV;moving=true;}
+  {const fl=now<flashUntil&&Math.floor((flashUntil-now)/150)%2===0,on=st.lights||fl;
+   const gT=on?1:0;if(glowV!==gT){glowV=reduce?gT:gT>glowV?Math.min(1,glowV+dt/160):Math.max(0,glowV-dt/220);moving=true;}
+   for(const m of HEAD)m.emissiveIntensity=1.6*glowV;for(const g of GLOW)g.material.opacity=0.5*glowV;for(const m of TAIL)m.emissiveIntensity=on?9:0;if(now<flashUntil+200)moving=true;}
+  if(PORT.panel){const v=parts.port.v,show=v>0.02,plugIn=!!st.plugged&&v>0.9;
+    PORT.panel.visible=PORT.sock.visible=PORT.sock2.visible=show;PORT.seam.visible=!show;if(PORT.plug.visible!==plugIn){PORT.plug.visible=plugIn;moving=true;}
+    const lit=Math.round(Math.max(0,Math.min(100,st.soc||0))/10),blink=Math.floor(now/700)%2;
+    const key=show+'|'+lit+'|'+(st.charging?blink:2);if(key!==PORT.key){PORT.key=key;moving=true;
+      PORT.LED.forEach(([,,m],i)=>{m.visible=show;m.material.color.set(i<lit||(st.charging&&i===lit&&blink)?0xf4f6f8:0x3a3c40);});}}
+  if(camTw){const k=Math.min(1,(now-camTw.t0)/camTw.dur),e=ease(k),{fr,to,da}=camTw;
+    cam.fov=fr.fov+(to.fov-fr.fov)*e;setOff(fr.off[0]+(to.off[0]-fr.off[0])*e,fr.off[1]+(to.off[1]-fr.off[1])*e);
+    // keep the car the same apparent size while the lens changes: scale distance by the lens ratio
+    const dz=fr.d*Math.tan(D(fr.fov)/2)/Math.tan(D(cam.fov)/2),dzTo=to.d;place(fr.az+da*e,fr.el+(to.el-fr.el)*e,dz+(dzTo-dz)*e,fr.t.clone().lerp(to.t,e));
+    if(k>=1){camTw=null;ctl.enabled=!EMBED;ctl.update();}moving=true;}
+  {const closed=!Object.values(parts).some(p=>p!==parts.hFL&&p!==parts.hFR&&p!==parts.hRL&&p!==parts.hRR&&p!==parts.port&&(p.v>0||p.t>0));
+   const want=(EMBED?PHOTO_MODE:!!photo.getAttribute('src')&&photoReady)&&view==='top'&&!camTw&&clipV<=1.2001&&closed&&!orbited;
+   if(want&&!photoOn&&!EMBED)placePhoto();
+   if(want!==photoOn){photoOn=want;if(!EMBED)photo.style.opacity=want?1:0;R.domElement.style.opacity=want?0:1;if(bridge)bridge.photo(want);}}
+  if(moving||need){R.render(scene,cam);need=false;}
+  requestAnimationFrame(frame);
+}
+const pct=document.getElementById('pct');
+const fail=e=>{document.getElementById('load').textContent='Could not load the car model ('+(e&&e.message||e)+').';window.DONE=true;};
+const ready=(g,g2)=>{scene.add(g.scene);
+  if(g2){ // detailed cabin (app build only): replaces the model's own simple interior
+    g.scene.traverse(o=>{if(o.isMesh&&/int_/.test(o.name+(o.parent?o.parent.name:'')))o.visible=false;});
+    g2.scene.traverse(o=>{if(o.isMesh){o.name='int_n_'+o.name;o.material.envMapIntensity=0.7;o.material.clippingPlanes=[clip];}});g.scene.add(g2.scene);}
+  rig(g.scene);document.getElementById('load').remove();
+  size();setView('hero',false);apply();window.DONE=true;requestAnimationFrame(frame);if(bridge)bridge.ready();};
+async function bytes(url,show){
+  const res=await fetch(url);if(!res.ok)throw new Error(url+': HTTP '+res.status);
+  const total=+res.headers.get('content-length')||0,rd=res.body.getReader(),chunks=[];let got=0;
+  for(;;){const {done,value}=await rd.read();if(done)break;chunks.push(value);got+=value.length;
+    if(show)pct.textContent=total?Math.round(got/total*100)+'%':(got/1e6).toFixed(1)+' MB';}
+  return new Uint8Array(await new Blob(chunks).arrayBuffer());}
+// a .glb is parsed as is; the hosted .json (data: buffer) is rebuilt into a binary glTF in memory,
+// so the loader never fetches a data: URI (blocked by the viewer's security policy)
+function toGLB(u8){
+  if(u8[0]===0x67&&u8[1]===0x6C&&u8[2]===0x54&&u8[3]===0x46)return u8.buffer;
+  const J=JSON.parse(new TextDecoder().decode(u8));
+  const uri=J.buffers[0].uri,bin=Uint8Array.from(atob(uri.slice(uri.indexOf(',')+1)),c=>c.charCodeAt(0));delete J.buffers[0].uri;
+  let js=new TextEncoder().encode(JSON.stringify(J));const jp=(4-js.length%4)%4,bp=(4-bin.length%4)%4;
+  const jl=js.length+jp,bl=bin.length+bp,glb=new Uint8Array(12+8+jl+8+bl),dv=new DataView(glb.buffer);
+  dv.setUint32(0,0x46546C67,true);dv.setUint32(4,2,true);dv.setUint32(8,glb.length,true);
+  dv.setUint32(12,jl,true);dv.setUint32(16,0x4E4F534A,true);glb.set(js,20);glb.fill(32,20+js.length,20+jl);
+  dv.setUint32(20+jl,bl,true);dv.setUint32(24+jl,0x004E4942,true);glb.set(bin,28+jl);
+  return glb.buffer;}
+const parse=buf=>new Promise((ok,no)=>new GLTFLoader().parse(buf,'',ok,no));
+(async()=>{
+  const g=await parse(toGLB(await bytes(Q.get('model')||'car.json',true)));
+  const g2=Q.get('model2')?await parse(toGLB(await bytes(Q.get('model2'),false))):null;
+  ready(g,g2);
+})().catch(fail);
+}
+</script>
+</body>
+</html>

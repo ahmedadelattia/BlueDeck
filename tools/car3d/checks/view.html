@@ -1,0 +1,35 @@
+<!doctype html><html><head><style>html,body{margin:0;background:#f2f3f5}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script></head>
+<body><script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+const q=new URLSearchParams(location.search);
+const W=+q.get('w')||1200,H=+q.get('h')||700;
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+r.setSize(W,H);r.setPixelRatio(+q.get('pr')||1);r.outputColorSpace=THREE.SRGBColorSpace;r.toneMapping=THREE.ACESFilmicToneMapping;r.localClippingEnabled=true;
+document.body.appendChild(r.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(q.get('bg')||'#f2f3f5');
+const pm=new THREE.PMREMGenerator(r);scene.environment=pm.fromScene(new RoomEnvironment(),0.04).texture;
+const sun=new THREE.DirectionalLight(0xffffff,1.6);sun.position.set(3,6,4);scene.add(sun);
+const OH=+q.get('oh')||0;
+const cam=OH?new THREE.OrthographicCamera(-OH*W/H,OH*W/H,OH,-OH,0.1,100):new THREE.PerspectiveCamera(+q.get('fov')||30,W/H,0.1,100);
+const az=(+q.get('az')||0)*Math.PI/180, el=(+q.get('el')||10)*Math.PI/180, dist=+q.get('d')||9;
+const tgt=new THREE.Vector3(+(q.get('tx')??0),+(q.get('ty')??0.75),+(q.get('tz')??0.25));
+if(+q.get('el')>=89) cam.up.set(0,0,1);
+cam.position.set(tgt.x+dist*Math.cos(el)*Math.sin(az),tgt.y+dist*Math.sin(el),tgt.z+dist*Math.cos(el)*Math.cos(az));cam.lookAt(tgt);
+const state=JSON.parse(q.get('s')||'{}');
+const loader=new GLTFLoader();
+const extra=q.get('m2')?await new Promise(res=>loader.load(q.get('m2'),res,undefined,()=>res(null))):null;
+loader.load(q.get('m')||'sf/scene.gltf',g=>{
+  scene.add(g.scene);
+  if(q.get('noint')!=='keep') g.scene.traverse(o=>{ if(o.isMesh&&/int_/.test(o.name+(o.parent?o.parent.name:''))&&(extra||q.get('hideint'))) o.visible=false; });
+  if(extra){ extra.scene.traverse(o=>{if(o.isMesh){o.name='int_n_'+o.name;o.material.envMapIntensity=0.7;}}); g.scene.add(extra.scene); }
+  g.scene.traverse(o=>{ if(o.isMesh){ o.material.side=THREE.DoubleSide; }});
+  if(window.applyState) window.applyState(g.scene,state,THREE);
+  if(q.get('cut')){const cp=[new THREE.Plane(new THREE.Vector3(0,-1,0),+q.get('cut'))];g.scene.traverse(o=>{if(o.isMesh&&!/int_/.test(o.name+(o.parent?o.parent.name:''))){o.material=o.material.clone();o.material.clippingPlanes=cp;}});}
+  if(window.addInterior&&!q.get('noint')) window.addInterior(g.scene,THREE,RoundedBoxGeometry);
+  r.render(scene,cam);window.DONE=true;
+},undefined,e=>{document.title='ERR '+e;window.DONE=true;});
+</script><script src="state.js"></script></body></html>

@@ -1,0 +1,17 @@
+const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const ctx=await b.newContext({deviceScaleFactor:2});
+await ctx.addInitScript(()=>{window.Car3DBridge={ready(){console.log('READY')},photo(v){console.log('PHOTO '+v)}};});
+const p=await ctx.newPage({});p.on('console',m=>console.log(m.text()));p.on('pageerror',e=>console.log('err:',e.message));
+await p.setViewportSize({width:380,height:539});
+await p.goto('http://127.0.0.1:8765/demo/index.html?embed=1&model=../cut_gray.glb&model2=../n_gray.glb');
+await p.waitForFunction('window.DONE',null,{timeout:120000});
+await p.evaluate(()=>{car.setPaint('#254a9e');car.setFrame({x:88/560,y:0,w:384/560,h:1});car.setState({unlocked:true});});
+await p.waitForTimeout(800);await p.screenshot({path:'em_hero.png',omitBackground:true});
+await p.evaluate(()=>{car.setPhotoMode(true);car.setView('top');});await p.waitForTimeout(700);await p.screenshot({path:'em_mid.png',omitBackground:true});
+await p.evaluate(()=>{document.querySelector('canvas').style.transition='none';});
+await p.waitForTimeout(1600);
+await p.evaluate(()=>{document.querySelector('canvas').style.opacity=1;});await p.waitForTimeout(50);await p.screenshot({path:'em_top.png',omitBackground:true});
+await p.evaluate(()=>car.setState({doors:{FL:1}}));await p.waitForTimeout(1500);await p.screenshot({path:'em_door.png',omitBackground:true});
+await p.setViewportSize({width:400,height:236});await p.evaluate(()=>{car.setView('hero');});await p.waitForTimeout(1600);await p.screenshot({path:'em_home.png',omitBackground:true});
+await b.close();})();

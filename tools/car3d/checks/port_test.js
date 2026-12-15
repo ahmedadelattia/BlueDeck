@@ -1,0 +1,12 @@
+const {chromium}=require('playwright');
+(async()=>{const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const p=await (await b.newContext({deviceScaleFactor:1})).newPage();p.on('pageerror',e=>console.log('err:',e.message));
+await p.setViewportSize({width:1200,height:800});
+await p.goto('http://127.0.0.1:8765/demo/index.html?embed=1&model=../cut_gray.glb&model2=../n_gray.glb');
+await p.waitForFunction('window.DONE',null,{timeout:120000});
+await p.evaluate(()=>{car.setPaint('#254a9e');car.look(-105,14,1.25,[-0.85,0.96,-1.63]);});await p.waitForTimeout(600);
+await p.screenshot({path:'port_closed.png',omitBackground:true});
+await p.evaluate(()=>car.setState({plugged:1,charging:1,soc:62}));await p.waitForTimeout(1800);await p.evaluate(()=>car.look(-105,14,1.25,[-0.85,0.96,-1.63]));await p.waitForTimeout(400);
+await p.screenshot({path:'port_open.png',omitBackground:true});
+await p.evaluate(()=>car.look(-80,22,1.1,[-0.85,1.0,-1.6]));await p.waitForTimeout(500);await p.screenshot({path:'port_wide.png',omitBackground:true});
+await b.close();})();

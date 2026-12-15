@@ -84,3 +84,5 @@ release.signing.env
 # Keystore backups
 *.keystore.old-*
 
+
+!app/src/main/assets/car3d/three/build/
