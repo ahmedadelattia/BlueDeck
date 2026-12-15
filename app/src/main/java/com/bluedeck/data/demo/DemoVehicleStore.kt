@@ -181,9 +181,20 @@ class DemoVehicleStore @Inject constructor() {
         val ev = status.evStatus ?: return@mutate status
         status.copy(
             evStatus = ev.copy(
-                batteryCharge = false,
-                batteryPlugin = 0,
+                batteryCharge = false, // stopping a charge leaves the car plugged in, as on the real car
                 chargingPowerKw = null
+            )
+        )
+    }
+
+    /** Demo only: plug the cable in or pull it out. Unplugging also ends a charge. */
+    suspend fun setPlugged(vin: String, plugged: Boolean) = mutate(vin) { status ->
+        val ev = status.evStatus ?: return@mutate status
+        status.copy(
+            evStatus = ev.copy(
+                batteryPlugin = if (plugged) 2 else 0,
+                batteryCharge = if (plugged) ev.batteryCharge else false,
+                chargingPowerKw = if (plugged) ev.chargingPowerKw else null
             )
         )
     }

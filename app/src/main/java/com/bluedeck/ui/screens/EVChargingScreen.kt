@@ -64,6 +64,7 @@ fun EVChargingScreen(
     val vehicle by vehicleViewModel.selectedVehicle.collectAsStateWithLifecycle()
     val commandHistory by vehicleViewModel.commandHistory.collectAsStateWithLifecycle()
     val distanceUnit by vehicleViewModel.distanceUnit.collectAsStateWithLifecycle()
+    val demoMode by vehicleViewModel.demoMode.collectAsStateWithLifecycle(initialValue = false)
     val evCommandHistory = commandHistory
         .filter { entry -> entry.title.contains("charge", ignoreCase = true) }
         .take(5)
@@ -241,6 +242,15 @@ fun EVChargingScreen(
                     primary = !charging,
                     onClick = { pendingChargeAction = if (charging) "stop" else "start" }
                 )
+                if (demoMode) {
+                    Spacer(Modifier.height(8.dp))
+                    ActionButton(
+                        label = if (plugged) "Unplug (demo)" else "Plug in (demo)",
+                        icon = Icons.Filled.EvStation,
+                        primary = false,
+                        onClick = { vehicleViewModel.demoSetPlugged(!plugged) }
+                    )
+                }
 
                 // ── Limits ──
                 Spacer(Modifier.height(32.dp))

@@ -749,6 +749,15 @@ class VehicleViewModel @Inject constructor(
     }
 
     // ─── EV ────────────────────────────────────────────────────────────────────
+    /** Demo mode only: plug the virtual car in or out, then show the new state. */
+    fun demoSetPlugged(plugged: Boolean) {
+        val vehicle = _selectedVehicle.value ?: return
+        viewModelScope.launch {
+            repository.demoSetPlugged(vehicle.vin, plugged)
+            refreshStatusInternal(vehicle = vehicle, forceFromServer = false, showLoading = false)
+        }
+    }
+
     fun startCharging() = sendCommand(
         title = "Start charging",
         loadingMsg = "Sending charge start…",

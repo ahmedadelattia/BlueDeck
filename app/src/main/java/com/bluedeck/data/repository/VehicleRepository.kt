@@ -3699,6 +3699,11 @@ class VehicleRepository @Inject constructor(
 
     // ─── EV Charging ───────────────────────────────────────────────────────────
 
+    /** Demo mode only: plug the virtual car in or out. Does nothing outside demo mode. */
+    suspend fun demoSetPlugged(vin: String, plugged: Boolean) {
+        if (preferencesManager.isDemoMode()) demoVehicleStore.setPlugged(vin, plugged)
+    }
+
     suspend fun startCharging(
         vin: String,
         registrationId: String = "",
