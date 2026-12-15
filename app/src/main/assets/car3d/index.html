@@ -270,7 +270,7 @@ function addCharger(gc){
   grp.scale.setScalar(SC);grp.rotation.y=CH.rot;grp.position.set(CH.x,CH.y,CH.z);grp.visible=false;
   ROOT.add(grp);ROOT.updateMatrixWorld(true);CH.grp=grp;
   // cable from the car's plug to the box's underside
-  const A=grp.localToWorld(new THREE.Vector3(0.0,CH.CY,0.1)),g0=PORT.g0,N=PORT.N,down=new THREE.Vector3(0,-1,0);
+  const A=grp.localToWorld(new THREE.Vector3(0.0,CH.CY+0.005,+(Q.get('caz')||-0.06))),g0=PORT.g0,N=PORT.N,down=new THREE.Vector3(0,-1,0);
   // one smooth sag: leaves the plug straight out from the car, dips, and rises into the box from below
   const out=new THREE.Vector3(N.x,0,N.z).normalize(),front=new THREE.Vector3(Math.sin(CH.rot),0,Math.cos(CH.rot));
   const c1=g0.clone().addScaledVector(out,0.55).addScaledVector(down,0.12),c2=A.clone().addScaledVector(down,0.75).addScaledVector(front,0.35);
