@@ -20,7 +20,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
+import com.bluedeck.ui.car3d.carComposable
+import com.bluedeck.ui.car3d.LocalCarNav
 import androidx.navigation.compose.rememberNavController
 import com.bluedeck.ui.screens.BiometricUnlockScreen
 import com.bluedeck.ui.screens.ControlsScreen
@@ -200,6 +201,7 @@ class MainActivity : FragmentActivity() {
             BlueDeckTheme(themeMode = themeMode, useDynamicColor = useDynamicColor) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     if (isLoggedIn != null) {
+                        androidx.compose.runtime.CompositionLocalProvider(LocalCarNav provides navController) {
                         NavHost(
                             navController = navController,
                             startDestination = when {
@@ -210,14 +212,14 @@ class MainActivity : FragmentActivity() {
                                 else -> "login"
                             }
                         ) {
-                            composable("login") {
+                            carComposable("login") {
                                 LoginScreen(
                                     authViewModel = authViewModel,
                                     onLoginSuccess = {}
                                 )
                             }
 
-                            composable("biometric_unlock") {
+                            carComposable("biometric_unlock") {
                                 BackHandler(enabled = true) {}
                                 BiometricUnlockScreen(
                                     isReauthenticating = isLoggedIn == false,
@@ -247,7 +249,7 @@ class MainActivity : FragmentActivity() {
                                 )
                             }
 
-                            composable("dashboard") {
+                            carComposable("dashboard") {
                                 HomeV2Screen(
                                     vehicleViewModel = vehicleViewModel,
                                     onNavigateToControls = { navController.navigate("controls") },
@@ -266,14 +268,14 @@ class MainActivity : FragmentActivity() {
                                 )
                             }
 
-                            composable("recent_commands") {
+                            carComposable("recent_commands") {
                                 RecentCommandsScreen(
                                     vehicleViewModel = vehicleViewModel,
                                     onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 
-                            composable("climate_v2") {
+                            carComposable("climate_v2") {
                                 ClimateV2Screen(
                                     vehicleViewModel = vehicleViewModel,
                                     onBack = { navController.popBackStack() },
@@ -281,21 +283,21 @@ class MainActivity : FragmentActivity() {
                                 )
                             }
 
-                            composable("controls") {
+                            carComposable("controls") {
                                 ControlsScreen(
                                     vehicleViewModel = vehicleViewModel,
                                     onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 
-                            composable("status") {
+                            carComposable("status") {
                                 StatusScreen(
                                     vehicleViewModel = vehicleViewModel,
                                     onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 
-                            composable("settings") {
+                            carComposable("settings") {
                                 SettingsScreen(
                                     onNavigateBack = { navController.popBackStack() },
                                     onLogout = { authViewModel.logout() },
@@ -303,68 +305,69 @@ class MainActivity : FragmentActivity() {
                                 )
                             }
 
-                            composable("remote_start") {
+                            carComposable("remote_start") {
                                 RemoteStartScreen(
                                     vehicleViewModel = vehicleViewModel,
                                     onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 
-                            composable("ev_charging") {
+                            carComposable("ev_charging") {
                                 EVChargingScreen(
                                     vehicleViewModel = vehicleViewModel,
                                     onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 
-                            composable("location") {
+                            carComposable("location") {
                                 LocationScreen(
                                     vehicleViewModel = vehicleViewModel,
                                     onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 
-                            composable("valet_mode") {
+                            carComposable("valet_mode") {
                                 ValetModeScreen(
                                     vehicleViewModel = vehicleViewModel,
                                     onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 
-                            composable("driver_profiles") {
+                            carComposable("driver_profiles") {
                                 DriverProfilesScreen(
                                     vehicleViewModel = vehicleViewModel,
                                     onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 
-                            composable("surround_view") {
+                            carComposable("surround_view") {
                                 SurroundViewScreen(
                                     vehicleViewModel = vehicleViewModel,
                                     onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 
-                            composable("climate_presets") {
+                            carComposable("climate_presets") {
                                 ClimatePresetsScreen(
                                     vehicleViewModel = vehicleViewModel,
                                     onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 
-                            composable("digital_key") {
+                            carComposable("digital_key") {
                                 DigitalKeyScreen(
                                     vehicleViewModel = vehicleViewModel,
                                     onNavigateBack = { navController.popBackStack() }
                                 )
                             }
 
-                            composable("obd_diagnostics") {
+                            carComposable("obd_diagnostics") {
                                 ObdDiagnosticsScreen(
                                     vehicleViewModel = vehicleViewModel,
                                     onNavigateBack = { navController.popBackStack() }
                                 )
                             }
+                        }
                         }
 
                         servicePinPrompt?.let { prompt ->
