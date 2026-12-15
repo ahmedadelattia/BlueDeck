@@ -63,6 +63,10 @@ import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 {
 const stage=document.getElementById('stage'),Q=new URLSearchParams(location.search),EMBED=Q.has('embed');
 const bridge=window.Car3DBridge||null;let FRAME=null,PHOTO_MODE=false,offX=0,offY=0;
+// The canvas covers the whole screen; the car lives in BOX, a rectangle inside it (px). BOXT is where BOX is
+// heading (poses are fitted to it). Until the app sets a rectangle, the box is the whole canvas.
+let BOX={x:0,y:0,w:0,h:0},BOXT={x:0,y:0,w:0,h:0},RECTF=null;
+const bt=()=>RECTF?BOXT:{x:0,y:0,w:stage.clientWidth,h:stage.clientHeight};
 const R=new THREE.WebGLRenderer({antialias:true,alpha:true});
 R.setPixelRatio(Math.min(devicePixelRatio,2));R.outputColorSpace=THREE.SRGBColorSpace;R.toneMapping=THREE.ACESFilmicToneMapping;R.localClippingEnabled=true;
 stage.appendChild(R.domElement);
@@ -79,27 +83,30 @@ const VIEWS={hero:{az:52,el:12,fov:30,t:[0,0.72,0.1]},charge:{az:-32,el:13,fov:3
      // plugged in: the hero turns to the port side
   top:{az:180,el:89.5,fov:12,t:[0,0.6,0.2]}};   // narrow lens up top: nearly flat, like the photo
 window.VIEWS_=null;let view='hero', camTw=null;
-function band(){if(EMBED){const h=stage.clientHeight;return {h,t:0,b:0,f:h};}const h=stage.clientHeight,t=document.querySelector('header').offsetHeight,b=document.querySelector('footer').offsetHeight;return {h,t,b,f:Math.max(120,h-t-b)};}
-function fitDist(v){const fv=VIEWS[v].fov,a=cam.aspect,{h,f}=band(),tv=Math.tan(D(fv)/2)*f/h,th=Math.tan(D(fv)/2)*a;
+function band(){if(EMBED){const h=bt().h;return {h,t:0,b:0,f:h};}const h=stage.clientHeight,t=document.querySelector('header').offsetHeight,b=document.querySelector('footer').offsetHeight;return {h,t,b,f:Math.max(120,h-t-b)};}
+function fitDist(v){const fv=VIEWS[v].fov,a=bt().w/bt().h,{h,f}=band(),tv=Math.tan(D(fv)/2)*f/h,th=Math.tan(D(fv)/2)*a;
   if(v==='top'||v==='map')return Math.max(2.75/tv,1.45/th);
   if(v==="charge")return Math.max(7.8,4.5/th,1.7/tv);
   return EMBED?Math.max(5.5,3.0/th,1.3/tv):Math.max(8,2.75/th,1.3/tv);}
-function setOff(x,y){offX=x;offY=y;const w=stage.clientWidth,h=stage.clientHeight;cam.setViewOffset(w,h,x,y,w,h);cam.updateProjectionMatrix();}
+function setOff(x,y){offX=x;offY=y;const W=stage.clientWidth,H=stage.clientHeight;
+  if(!RECTF){cam.aspect=W/H;cam.setViewOffset(W,H,x,y,W,H);}
+  else{cam.aspect=BOX.w/BOX.h;cam.setViewOffset(BOX.w,BOX.h,x-BOX.x,y-BOX.y,W,H);}   // the box's own image, seen through the full-screen canvas
+  cam.updateProjectionMatrix();}
 function bandOff(){const {h,t,b}=band();return [0,-((t+(h-t-b)/2)-h/2)];}
 function offset(){const o=bandOff();setOff(o[0],o[1]);}
 // in the app the top-down view must land exactly on the status card's photo: FRAME is the photo's box in
 // this viewport (fractions); solve distance and image offset so the car's footprint fills the photo's footprint
-function topFrame(){const W=stage.clientWidth,H=stage.clientHeight,P=VIEWS.top,fv=P.fov;
-  const save={p:cam.position.clone(),f:cam.fov,t:ctl.target.clone(),ox:offX,oy:offY};
+function topFrame(){const B=bt(),W=B.w,H=B.h,P=VIEWS.top,fv=P.fov;
+  const save={p:cam.position.clone(),f:cam.fov,t:ctl.target.clone(),ox:offX,oy:offY,a:cam.aspect};
   const tgt=new THREE.Vector3(0,MD.y,(MD.zf+MD.zr)/2);
   const wantH=FRAME.h*H*(PH.y1-PH.y0)/PH.h,cx=(FRAME.x+FRAME.w*(PH.x0+PH.x1)/2/PH.w)*W,cy=(FRAME.y+FRAME.h*(PH.y0+PH.y1)/2/PH.h)*H;
-  cam.fov=fv;cam.clearViewOffset();cam.updateProjectionMatrix();
+  cam.fov=fv;cam.clearViewOffset();cam.aspect=W/H;cam.updateProjectionMatrix();
   let d=(MD.zf-MD.zr)/(2*Math.tan(D(fv)/2))*H/wantH;
   const pr=p=>{const v=new THREE.Vector3(...p).project(cam);return [(v.x+1)/2*W,(1-v.y)/2*H];};
   for(let i=0;i<2;i++){place(D(P.az),D(P.el),d,tgt);cam.updateMatrixWorld();const a=pr([0,MD.y,MD.zf]),b=pr([0,MD.y,MD.zr]);d*=Math.abs(b[1]-a[1])/wantH;}
   place(D(P.az),D(P.el),d,tgt);cam.updateMatrixWorld();const c=pr([0,MD.y,(MD.zf+MD.zr)/2]);
   const res={d,t:tgt,off:[c[0]-cx,c[1]-cy]};
-  cam.position.copy(save.p);cam.fov=save.f;ctl.target.copy(save.t);setOff(save.ox,save.oy);cam.lookAt(save.t);
+  cam.position.copy(save.p);cam.fov=save.f;ctl.target.copy(save.t);cam.aspect=save.a;setOff(save.ox,save.oy);cam.lookAt(save.t);
   return res;}
 function pose(v){if(v==='hero'&&st.plugged)v='charge';if((v==='top'||v==='map')&&FRAME){const r=topFrame();return {d:r.d,t:r.t,off:r.off};}
   return {d:fitDist(v),t:new THREE.Vector3(...VIEWS[v].t),off:bandOff()};}
@@ -108,14 +115,14 @@ function sph(){const off=cam.position.clone().sub(ctl.target),d=off.length();
 function place(az,el,d,t){ctl.target.copy(t);cam.position.set(t.x+d*Math.cos(el)*Math.sin(az),t.y+d*Math.sin(el),t.z+d*Math.cos(el)*Math.cos(az));cam.lookAt(t);
   // keep the depth range around the car, so it stays crisp even when it shrinks to a map dot far away
   const n=Math.max(0.05,d-6),f=d+8;if(cam.near!==n||cam.far!==f){cam.near=n;cam.far=f;cam.updateProjectionMatrix();}}
-function setView(v,anim=true){if(EMBED&&anim){requestAnimationFrame(()=>requestAnimationFrame(()=>setViewNow(v,true)));return;}setViewNow(v,anim);}
+function setView(v,anim=true){if(EMBED&&anim&&!RECTF){requestAnimationFrame(()=>requestAnimationFrame(()=>setViewNow(v,true)));return;}setViewNow(v,anim);}
 function setViewNow(v,anim=true){const prev=view;
-  if(EMBED&&anim&&!camTw&&prev){const P0=VIEWS[prev==='hero'&&st.plugged?'charge':prev],p0=pose(prev);cam.fov=P0.fov;cam.updateProjectionMatrix();setOff(...p0.off);place(D(P0.az),D(P0.el),p0.d,p0.t);}
+  if(EMBED&&!RECTF&&anim&&!camTw&&prev){const P0=VIEWS[prev==='hero'&&st.plugged?'charge':prev],p0=pose(prev);cam.fov=P0.fov;cam.updateProjectionMatrix();setOff(...p0.off);place(D(P0.az),D(P0.el),p0.d,p0.t);}
   view=v;const P=VIEWS[v==='hero'&&st.plugged?'charge':v],ps=pose(v),to={az:D(P.az),el:D(P.el),d:ps.d,t:ps.t,off:ps.off};
   vHero.setAttribute('aria-pressed',v==='hero');vTop.setAttribute('aria-pressed',v==='top');
   to.fov=P.fov;if(!anim||reduce){cam.fov=P.fov;setOff(...to.off);place(to.az,to.el,to.d,to.t);ctl.update();ask();return;}
   const fr=sph();fr.fov=cam.fov;fr.off=[offX,offY];orbited=false;let da=to.az-fr.az;da=((da+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
-  camTw={fr,to,da,t0:performance.now(),dur:window.TWDUR||1000};ctl.enabled=false;ask();}
+  camTw={fr,to,da,bfr:{...BOX},t0:performance.now(),dur:window.TWDUR||1000};ctl.enabled=false;ask();}
 
 // ---------- car rig ----------
 const parts={},PORT={};let lastPlug=null;   // key -> {o, axis, ang, v, t, dur}
@@ -328,6 +335,14 @@ const flash=()=>{flashUntil=performance.now()+(reduce?0:900);ask();};
 window.VIEWS=VIEWS;window.car={flash,setPhoto(u){if(EMBED){new THREE.TextureLoader().load(u,t=>{t.colorSpace=THREE.SRGBColorSpace;if(PLANE){PLANE.material.map=t;PLANE.material.needsUpdate=true;}else{PLANE=makePlane(t);scene.add(PLANE);}ask();});return;}photoReady=false;photo.src=u;},
   setPhotoMode(b){PHOTO_MODE=!!b;ask();},
   setFrame(f){FRAME=f;size();if(view==='top'&&!camTw){const ps=pose('top');setOff(...ps.off);place(D(VIEWS.top.az),D(VIEWS.top.el),ps.d,ps.t);}ask();},
+  // where the car lives, as fractions of the screen; anim glides there together with the camera
+  setRect(r,anim){const first=!RECTF,sameSize=!first&&Math.abs(r.w*stage.clientWidth-BOXT.w)<0.5&&Math.abs(r.h*stage.clientHeight-BOXT.h)<0.5;RECTF=r;boxFromRect();
+    if(first||reduce){BOX={...BOXT};camTw=null;ctl.enabled=!EMBED;const s=sph(),ps=pose(view);setOff(...ps.off);place(s.az,s.el,ps.d,ps.t);ctl.update();}
+    else if(anim){setViewNow(view,true);}
+    else if(!camTw){BOX={...BOXT};if(sameSize)setOff(offX,offY);else{const s=sph(),ps=pose(view);setOff(...ps.off);place(s.az,s.el,ps.d,ps.t);ctl.update();}}
+    ask();},
+  // the visible part of that rectangle (clipped by scrolling parents); null = no clipping
+  setClip(c){stage.style.clipPath=c?`inset(${c[1]*100}% ${(1-c[2])*100}% ${(1-c[3])*100}% ${c[0]*100}%)`:'none';},
   setPaint(hex){for(const m of PAINT)m.color.set(hex);ask();},setState(s){st={...st,...s,doors:{...st.doors,...(s.doors||{})}};apply();},setView,
   look(a,e,d,t=[0,0.6,0]){camTw=null;setOff(0,0);place(D(a),D(e),d,new THREE.Vector3(...t));ask();}};
 
@@ -343,7 +358,8 @@ lock.addEventListener('click',()=>{st.unlocked=!st.unlocked;flash();if(!st.unloc
 vHero.addEventListener('click',()=>setView('hero'));vTop.addEventListener('click',()=>setView('top'));
 
 // ---------- loop ----------
-function size(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();
+function boxFromRect(){const W=stage.clientWidth,H=stage.clientHeight;BOXT={x:RECTF.x*W,y:RECTF.y*H,w:Math.max(8,RECTF.w*W),h:Math.max(8,RECTF.h*H)};}
+function size(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;R.setSize(w,h,false);if(RECTF)boxFromRect();else{BOX={x:0,y:0,w,h};BOXT={...BOX};}cam.aspect=BOX.w/BOX.h;cam.updateProjectionMatrix();
   if(!camTw){const s=sph(),ps=pose(view);setOff(...ps.off);place(s.az,s.el,ps.d,ps.t);ctl.update();}
   else{const ps=pose(view);camTw.to.d=ps.d;camTw.to.t=ps.t;camTw.to.off=ps.off;}if(photoOn&&!EMBED)placePhoto();ask();}
 new ResizeObserver(size).observe(stage);
@@ -366,11 +382,12 @@ function frame(now){
       PORT.LED.forEach(([,,m],i)=>{m.visible=show;m.material.color.set(i<lit||(st.charging&&i===lit&&blink)?0xf4f6f8:0x3a3c40);});}}
   if(CH.grp&&chargerFrame(now,dt))moving=true;
   if(camTw){const k=Math.min(1,(now-camTw.t0)/camTw.dur),e=ease(k),{fr,to,da}=camTw;
+    if(RECTF&&camTw.bfr){const a=camTw.bfr,L=(u,v)=>u+(v-u)*e;BOX={x:L(a.x,BOXT.x),y:L(a.y,BOXT.y),w:L(a.w,BOXT.w),h:L(a.h,BOXT.h)};}
     cam.fov=fr.fov+(to.fov-fr.fov)*e;setOff(fr.off[0]+(to.off[0]-fr.off[0])*e,fr.off[1]+(to.off[1]-fr.off[1])*e);
     // keep the car the same apparent size while the lens changes: scale distance by the lens ratio
     const dz=fr.d*Math.tan(D(fr.fov)/2)/Math.tan(D(cam.fov)/2),dzTo=to.d;   // distance moves on a log scale: apparent size changes evenly, even shrinking to a map dot
     place(fr.az+da*e,fr.el+(to.el-fr.el)*e,Math.exp(Math.log(dz)+(Math.log(dzTo)-Math.log(dz))*e),fr.t.clone().lerp(to.t,e));
-    if(k>=1){camTw=null;ctl.enabled=!EMBED;ctl.update();}moving=true;}
+    if(k>=1){camTw=null;if(RECTF){BOX={...BOXT};setOff(offX,offY);}ctl.enabled=!EMBED;ctl.update();}moving=true;}
   {const closed=!Object.values(parts).some(p=>p!==parts.hFL&&p!==parts.hFR&&p!==parts.hRL&&p!==parts.hRR&&p!==parts.port&&(p.v>0||p.t>0));
    const want=(EMBED?PHOTO_MODE:!!photo.getAttribute('src')&&photoReady)&&(view==='top'&&clipV<=2.2||view==='map')&&(!camTw||(now-camTw.t0)/camTw.dur>=0.5)&&closed&&!orbited;   // start fading in before the glide ends
    if(want&&!photoOn&&!EMBED)placePhoto();
