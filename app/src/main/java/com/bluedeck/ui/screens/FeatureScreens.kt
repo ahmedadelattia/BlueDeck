@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -285,6 +286,35 @@ private fun CarMap(lat: Double, lon: Double, modifier: Modifier = Modifier) {
                 mv.invalidate()
             }
         )
+        // The 3D car arrives from the previous screen, turns to a bird's-eye view and shrinks into the
+        // dot at the map's centre, then removes itself so the map gets every touch.
+        var landed by remember { mutableStateOf(!com.bluedeck.ui.car3d.Car3DHost.ready) }
+        if (!landed) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val w = maxWidth.value
+                val h = maxHeight.value
+                val ch = 18.5f
+                val cw = ch * TOP_W / TOP_H
+                com.bluedeck.ui.car3d.Car3DView(
+                    com.bluedeck.ui.car3d.Car3DConfig(
+                        view = "map",
+                        frame = com.bluedeck.ui.car3d.Car3DFrame((w - cw) / 2f / w, (h - ch) / 2f / h, cw / w, ch / h),
+                        photoMode = true
+                    ),
+                    status = null,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            LaunchedEffect(Unit) {
+                val host = com.bluedeck.ui.car3d.Car3DHost
+                kotlinx.coroutines.withTimeoutOrNull(4000) {
+                    androidx.compose.runtime.snapshotFlow { host.photoShown }.first { !it }
+                    androidx.compose.runtime.snapshotFlow { host.photoShown }.first { it }
+                    kotlinx.coroutines.delay(750)   // let the canvas finish fading onto the dot
+                }
+                landed = true
+            }
+        }
         if (offline) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,

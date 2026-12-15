@@ -11,7 +11,7 @@
 html,body{height:100%}
 body{margin:0;background:radial-gradient(120% 70% at 50% 62%,#24272c 0%,var(--bg) 62%);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
 #stage{position:fixed;inset:0}
-canvas{display:block;width:100%;height:100%;touch-action:none;transition:opacity .45s}
+canvas{display:block;width:100%;height:100%;touch-action:none;transition:opacity .7s ease-in-out}
 #photo{position:absolute;left:0;top:0;opacity:0;transition:opacity .45s;pointer-events:none;max-width:none}
 header{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;pointer-events:none}
 header>*{pointer-events:auto}
@@ -70,17 +70,18 @@ const scene=new THREE.Scene();
 scene.environment=new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(),0.04).texture;
 const sun=new THREE.DirectionalLight(0xffffff,1.6);sun.position.set(3,6,4);scene.add(sun);
 const cam=new THREE.PerspectiveCamera(30,1,0.1,100);
-const ctl=new OrbitControls(cam,R.domElement);ctl.enablePan=false;ctl.minDistance=4;ctl.maxDistance=60;ctl.maxPolarAngle=Math.PI*0.49;if(EMBED)ctl.enabled=false;
+const ctl=new OrbitControls(cam,R.domElement);ctl.enablePan=false;ctl.minDistance=4;ctl.maxDistance=60;ctl.maxPolarAngle=Math.PI*0.49;if(EMBED){ctl.enabled=false;ctl.minDistance=0;ctl.maxDistance=Infinity;ctl.maxPolarAngle=Math.PI;}
 const D=THREE.MathUtils.degToRad, reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let need=true;const ask=()=>{need=true};ctl.addEventListener('change',ask);
 
 // ---------- camera presets ----------
-const VIEWS={hero:{az:52,el:12,fov:30,t:[0,0.72,0.1]},charge:{az:-125,el:12,fov:30,t:[0,0.72,-0.1]},   // plugged in: the hero turns to the port side
+const VIEWS={hero:{az:52,el:12,fov:30,t:[0,0.72,0.1]},charge:{az:-125,el:12,fov:30,t:[0,0.72,-0.1]},map:{az:180,el:89.5,fov:12,t:[0,0.6,0.2]},   // map: shrinks into the location dot, roof on
+     // plugged in: the hero turns to the port side
   top:{az:180,el:89.5,fov:12,t:[0,0.6,0.2]}};   // narrow lens up top: nearly flat, like the photo
 let view='hero', camTw=null;
 function band(){if(EMBED){const h=stage.clientHeight;return {h,t:0,b:0,f:h};}const h=stage.clientHeight,t=document.querySelector('header').offsetHeight,b=document.querySelector('footer').offsetHeight;return {h,t,b,f:Math.max(120,h-t-b)};}
 function fitDist(v){const fv=VIEWS[v].fov,a=cam.aspect,{h,f}=band(),tv=Math.tan(D(fv)/2)*f/h,th=Math.tan(D(fv)/2)*a;
-  if(v==='top')return Math.max(2.75/tv,1.45/th);
+  if(v==='top'||v==='map')return Math.max(2.75/tv,1.45/th);
   return EMBED?Math.max(5.5,3.0/th,1.3/tv):Math.max(8,2.75/th,1.3/tv);}
 function setOff(x,y){offX=x;offY=y;const w=stage.clientWidth,h=stage.clientHeight;cam.setViewOffset(w,h,x,y,w,h);cam.updateProjectionMatrix();}
 function bandOff(){const {h,t,b}=band();return [0,-((t+(h-t-b)/2)-h/2)];}
@@ -99,17 +100,21 @@ function topFrame(){const W=stage.clientWidth,H=stage.clientHeight,P=VIEWS.top,f
   const res={d,t:tgt,off:[c[0]-cx,c[1]-cy]};
   cam.position.copy(save.p);cam.fov=save.f;ctl.target.copy(save.t);setOff(save.ox,save.oy);cam.lookAt(save.t);
   return res;}
-function pose(v){if(v==='hero'&&st.plugged)v='charge';if(v==='top'&&FRAME){const r=topFrame();return {d:r.d,t:r.t,off:r.off};}
+function pose(v){if(v==='hero'&&st.plugged)v='charge';if((v==='top'||v==='map')&&FRAME){const r=topFrame();return {d:r.d,t:r.t,off:r.off};}
   return {d:fitDist(v),t:new THREE.Vector3(...VIEWS[v].t),off:bandOff()};}
 function sph(){const off=cam.position.clone().sub(ctl.target),d=off.length();
   return {az:Math.atan2(off.x,off.z),el:Math.asin(off.y/d),d,t:ctl.target.clone()};}
-function place(az,el,d,t){ctl.target.copy(t);cam.position.set(t.x+d*Math.cos(el)*Math.sin(az),t.y+d*Math.sin(el),t.z+d*Math.cos(el)*Math.cos(az));cam.lookAt(t);}
+function place(az,el,d,t){ctl.target.copy(t);cam.position.set(t.x+d*Math.cos(el)*Math.sin(az),t.y+d*Math.sin(el),t.z+d*Math.cos(el)*Math.cos(az));cam.lookAt(t);
+  // keep the depth range around the car, so it stays crisp even when it shrinks to a map dot far away
+  const n=Math.max(0.05,d-6),f=d+8;if(cam.near!==n||cam.far!==f){cam.near=n;cam.far=f;cam.updateProjectionMatrix();}}
 function setView(v,anim=true){if(EMBED&&anim){requestAnimationFrame(()=>requestAnimationFrame(()=>setViewNow(v,true)));return;}setViewNow(v,anim);}
-function setViewNow(v,anim=true){view=v;const P=VIEWS[v==='hero'&&st.plugged?'charge':v],ps=pose(v),to={az:D(P.az),el:D(P.el),d:ps.d,t:ps.t,off:ps.off};
+function setViewNow(v,anim=true){const prev=view;
+  if(EMBED&&anim&&!camTw&&prev){const P0=VIEWS[prev==='hero'&&st.plugged?'charge':prev],p0=pose(prev);cam.fov=P0.fov;cam.updateProjectionMatrix();setOff(...p0.off);place(D(P0.az),D(P0.el),p0.d,p0.t);}
+  view=v;const P=VIEWS[v==='hero'&&st.plugged?'charge':v],ps=pose(v),to={az:D(P.az),el:D(P.el),d:ps.d,t:ps.t,off:ps.off};
   vHero.setAttribute('aria-pressed',v==='hero');vTop.setAttribute('aria-pressed',v==='top');
   to.fov=P.fov;if(!anim||reduce){cam.fov=P.fov;setOff(...to.off);place(to.az,to.el,to.d,to.t);ctl.update();ask();return;}
   const fr=sph();fr.fov=cam.fov;fr.off=[offX,offY];orbited=false;let da=to.az-fr.az;da=((da+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
-  camTw={fr,to,da,t0:performance.now(),dur:1200};ctl.enabled=false;ask();}
+  camTw={fr,to,da,t0:performance.now(),dur:window.TWDUR||1200};ctl.enabled=false;ask();}
 
 // ---------- car rig ----------
 const parts={},PORT={};let lastPlug=null;   // key -> {o, axis, ang, v, t, dur}
@@ -276,7 +281,8 @@ vHero.addEventListener('click',()=>setView('hero'));vTop.addEventListener('click
 
 // ---------- loop ----------
 function size(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();
-  if(!camTw){const s=sph(),ps=pose(view);setOff(...ps.off);place(s.az,s.el,ps.d,ps.t);ctl.update();}if(photoOn&&!EMBED)placePhoto();ask();}
+  if(!camTw){const s=sph(),ps=pose(view);setOff(...ps.off);place(s.az,s.el,ps.d,ps.t);ctl.update();}
+  else{const ps=pose(view);camTw.to.d=ps.d;camTw.to.t=ps.t;camTw.to.off=ps.off;}if(photoOn&&!EMBED)placePhoto();ask();}
 new ResizeObserver(size).observe(stage);
 let last=performance.now();
 function frame(now){
@@ -298,10 +304,11 @@ function frame(now){
   if(camTw){const k=Math.min(1,(now-camTw.t0)/camTw.dur),e=ease(k),{fr,to,da}=camTw;
     cam.fov=fr.fov+(to.fov-fr.fov)*e;setOff(fr.off[0]+(to.off[0]-fr.off[0])*e,fr.off[1]+(to.off[1]-fr.off[1])*e);
     // keep the car the same apparent size while the lens changes: scale distance by the lens ratio
-    const dz=fr.d*Math.tan(D(fr.fov)/2)/Math.tan(D(cam.fov)/2),dzTo=to.d;place(fr.az+da*e,fr.el+(to.el-fr.el)*e,dz+(dzTo-dz)*e,fr.t.clone().lerp(to.t,e));
+    const dz=fr.d*Math.tan(D(fr.fov)/2)/Math.tan(D(cam.fov)/2),dzTo=to.d;   // distance moves on a log scale: apparent size changes evenly, even shrinking to a map dot
+    place(fr.az+da*e,fr.el+(to.el-fr.el)*e,Math.exp(Math.log(dz)+(Math.log(dzTo)-Math.log(dz))*e),fr.t.clone().lerp(to.t,e));
     if(k>=1){camTw=null;ctl.enabled=!EMBED;ctl.update();}moving=true;}
   {const closed=!Object.values(parts).some(p=>p!==parts.hFL&&p!==parts.hFR&&p!==parts.hRL&&p!==parts.hRR&&p!==parts.port&&(p.v>0||p.t>0));
-   const want=(EMBED?PHOTO_MODE:!!photo.getAttribute('src')&&photoReady)&&view==='top'&&!camTw&&clipV<=1.2001&&closed&&!orbited;
+   const want=(EMBED?PHOTO_MODE:!!photo.getAttribute('src')&&photoReady)&&(view==='top'&&clipV<=1.2001||view==='map')&&!camTw&&closed&&!orbited;
    if(want&&!photoOn&&!EMBED)placePhoto();
    if(want!==photoOn){photoOn=want;if(!EMBED)photo.style.opacity=want?1:0;R.domElement.style.opacity=want?0:1;if(bridge)bridge.photo(want);}}
   if(moving||need){R.render(scene,cam);need=false;}
@@ -309,10 +316,12 @@ function frame(now){
 }
 const pct=document.getElementById('pct');
 const fail=e=>{document.getElementById('load').textContent='Could not load the car model ('+(e&&e.message||e)+').';window.DONE=true;};
+// cabin tone matched to the top-down photo's grey interior, so the crossfade blends instead of flashing
+const SEAT='#4a4c50';
 const ready=(g,g2)=>{scene.add(g.scene);
   if(g2){ // detailed cabin (app build only): replaces the model's own simple interior
     g.scene.traverse(o=>{if(o.isMesh&&/int_/.test(o.name+(o.parent?o.parent.name:'')))o.visible=false;});
-    g2.scene.traverse(o=>{if(o.isMesh){o.name='int_n_'+o.name;o.material.envMapIntensity=0.7;o.material.clippingPlanes=[clip];}});g.scene.add(g2.scene);}
+    g2.scene.traverse(o=>{if(o.isMesh){o.name='int_n_'+o.name;o.material.envMapIntensity=0.7;o.material.clippingPlanes=[clip];if(o.material.name==='n_seat')o.material.color.set(SEAT);}});g.scene.add(g2.scene);}
   rig(g.scene);document.getElementById('load').remove();
   size();setView('hero',false);apply();window.DONE=true;requestAnimationFrame(frame);if(bridge)bridge.ready();};
 async function bytes(url,show){

@@ -413,18 +413,39 @@ internal fun ClimateCar(
     val photo by produceState<ImageBitmap?>(initialValue = null, interior, paint) {
         value = ioniq5TopRender(context, interior, paint)
     }
-    Box(Modifier.fillMaxSize()) {
+    // Same shared 3D car as Home and Status: it glides in, drops its roof and settles on this photo's
+    // footprint, then the photo takes over. Seat glows and tap targets stay on top either way.
+    val photoAlpha by androidx.compose.animation.core.animateFloatAsState(
+        if (!com.bluedeck.ui.car3d.Car3DHost.ready || com.bluedeck.ui.car3d.Car3DHost.photoShown) 1f else 0f,
+        androidx.compose.animation.core.tween(700), label = "climatePhoto"
+    )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val bw = maxWidth.value
+        val bh = maxHeight.value
         Canvas(Modifier.fillMaxSize()) {
-            val kp = place.k * density
-            fun o(p: Offset) = Offset(place.x * density + p.x * kp, place.y * density + p.y * kp)
             photo?.let {
                 drawImage(
                     it,
                     dstOffset = IntOffset((place.x * density).roundToInt(), (place.y * density).roundToInt()),
-                    dstSize = IntSize((TOP_W * kp).roundToInt(), (TOP_H * kp).roundToInt()),
+                    dstSize = IntSize((TOP_W * place.k * density).roundToInt(), (TOP_H * place.k * density).roundToInt()),
+                    alpha = photoAlpha,
                     filterQuality = FilterQuality.High
                 )
             }
+        }
+        if (bw > 0f && bh > 0f) com.bluedeck.ui.car3d.Car3DView(
+            com.bluedeck.ui.car3d.Car3DConfig(
+                view = "top",
+                frame = com.bluedeck.ui.car3d.Car3DFrame(place.x / bw, place.y / bh, TOP_W * place.k / bw, TOP_H * place.k / bh),
+                photoMode = true,
+                paint = paint
+            ),
+            status = null,
+            modifier = Modifier.fillMaxSize()
+        )
+        Canvas(Modifier.fillMaxSize()) {
+            val kp = place.k * density
+            fun o(p: Offset) = Offset(place.x * density + p.x * kp, place.y * density + p.y * kp)
             SEAT_POINTS.forEachIndexed { i, c ->
                 val code = codes[i]
                 val color = when (code) { 6, 7, 8 -> HeatDark; 3, 4, 5 -> VentDark; else -> return@forEachIndexed }

@@ -5,7 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
+import com.bluedeck.ui.car3d.carComposable
 import androidx.navigation.compose.rememberNavController
 import com.bluedeck.ui.components.ServicePinPromptDialog
 import com.bluedeck.ui.screens.*
@@ -44,7 +44,7 @@ fun BlueDeckNavHost(
         navController = navController,
         startDestination = startDestination
     ) {
-        composable(Screen.Login.route) {
+        carComposable(Screen.Login.route) {
             LoginScreen(
                 authViewModel = authViewModel,
                 onLoginSuccess = {
@@ -55,7 +55,7 @@ fun BlueDeckNavHost(
             )
         }
 
-        composable(Screen.Dashboard.route) {
+        carComposable(Screen.Dashboard.route) {
             HomeV2Screen(
                 vehicleViewModel = vehicleViewModel,
                 onNavigateToControls = { navController.navigate(Screen.Controls.route) },
@@ -74,7 +74,7 @@ fun BlueDeckNavHost(
             )
         }
 
-        composable(Screen.ClimateV2.route) {
+        carComposable(Screen.ClimateV2.route) {
             ClimateV2Screen(
                 vehicleViewModel = vehicleViewModel,
                 onBack = { navController.popBackStack() },
@@ -82,28 +82,28 @@ fun BlueDeckNavHost(
             )
         }
 
-        composable(Screen.Controls.route) {
+        carComposable(Screen.Controls.route) {
             ControlsScreen(
                 vehicleViewModel = vehicleViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
 
-        composable(Screen.Status.route) {
+        carComposable(Screen.Status.route) {
             StatusScreen(
                 vehicleViewModel = vehicleViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
 
-        composable(Screen.RecentCommands.route) {
+        carComposable(Screen.RecentCommands.route) {
             RecentCommandsScreen(
                 vehicleViewModel = vehicleViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
 
-        composable(Screen.Settings.route) {
+        carComposable(Screen.Settings.route) {
             SettingsScreen(
                 onNavigateBack = { navController.popBackStack() },
                 onNavigateToObd = { navController.navigate(Screen.ObdDiagnostics.route) },
@@ -116,63 +116,63 @@ fun BlueDeckNavHost(
             )
         }
 
-        composable(Screen.RemoteStart.route) {
+        carComposable(Screen.RemoteStart.route) {
             RemoteStartScreen(
                 vehicleViewModel = vehicleViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
 
-        composable(Screen.EVCharging.route) {
+        carComposable(Screen.EVCharging.route) {
             EVChargingScreen(
                 vehicleViewModel = vehicleViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
 
-        composable(Screen.Location.route) {
+        carComposable(Screen.Location.route) {
             LocationScreen(
                 vehicleViewModel = vehicleViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
 
-        composable(Screen.ValetMode.route) {
+        carComposable(Screen.ValetMode.route) {
             ValetModeScreen(
                 vehicleViewModel = vehicleViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
 
-        composable(Screen.DriverProfiles.route) {
+        carComposable(Screen.DriverProfiles.route) {
             DriverProfilesScreen(
                 vehicleViewModel = vehicleViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
 
-        composable(Screen.SurroundView.route) {
+        carComposable(Screen.SurroundView.route) {
             SurroundViewScreen(
                 vehicleViewModel = vehicleViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
 
-        composable(Screen.ClimatePresets.route) {
+        carComposable(Screen.ClimatePresets.route) {
             ClimatePresetsScreen(
                 vehicleViewModel = vehicleViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
 
-        composable(Screen.DigitalKey.route) {
+        carComposable(Screen.DigitalKey.route) {
             DigitalKeyScreen(
                 vehicleViewModel = vehicleViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
 
-        composable(Screen.ObdDiagnostics.route) {
+        carComposable(Screen.ObdDiagnostics.route) {
             ObdDiagnosticsScreen(
                 vehicleViewModel = vehicleViewModel,
                 onNavigateBack = { navController.popBackStack() }

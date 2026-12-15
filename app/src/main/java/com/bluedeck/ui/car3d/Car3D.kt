@@ -13,7 +13,15 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.Transition
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.compose.composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +74,7 @@ object Car3DHost {
 
     internal class Owner(val container: FrameLayout) {
         var config: Car3DConfig = Car3DConfig("hero")
+        var shown = true   // false while its screen is navigating away
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -153,6 +162,19 @@ object Car3DHost {
         moveTo(owner, context, animate = true)
     }
 
+    /** Screens fade the car with their own enter/exit, so it never sits on top of another screen. */
+    internal fun setShown(owner: Owner, shown: Boolean) {
+        if (owner.shown == shown) return
+        owner.shown = shown
+        if (owners.lastOrNull() === owner) fade(shown)
+    }
+
+    private fun fade(inOut: Boolean) {
+        val w = web ?: return
+        w.animate().cancel()
+        w.animate().alpha(if (inOut) 1f else 0f).setDuration(if (inOut) 450L else 220L).start()
+    }
+
     internal fun detach(owner: Owner, context: Context) {
         val wasTop = owners.lastOrNull() === owner
         owners.remove(owner)
@@ -162,22 +184,34 @@ object Car3DHost {
     }
 
     internal fun configure(owner: Owner, config: Car3DConfig) {
-        val changed = owner.config != config
+        val old = owner.config
         owner.config = config
-        if (changed && owners.lastOrNull() === owner) apply(config, animate = true)
+        if (old == config || owners.lastOrNull() !== owner) return
+        // send only what changed: a moving frame (Climate's sheet) must not restart the camera glide
+        if (old.paint != config.paint) config.paint?.let { eval("car.setPaint('#%06x')".format(it and 0xFFFFFF)) }
+        if (old.frame != config.frame) eval(frameJs(config.frame))
+        if (old.photoMode != config.photoMode) eval("car.setPhotoMode(${config.photoMode})")
+        if (old.view != config.view) eval("car.setView('${config.view}',true)")
     }
+
+    private fun frameJs(f: Car3DFrame?) = if (f == null) "car.setFrame(null)" else "car.setFrame({x:${f.x},y:${f.y},w:${f.w},h:${f.h}})"
 
     private fun moveTo(owner: Owner, context: Context, animate: Boolean) {
         val w = webView(context)
         (w.parent as? ViewGroup)?.takeIf { it !== owner.container }?.removeView(w)
-        if (w.parent == null) owner.container.addView(w, FrameLayout.LayoutParams(-1, -1))
+        if (w.parent == null) {
+            owner.container.addView(w, FrameLayout.LayoutParams(-1, -1))
+            // arrive invisible, then fade in with the screen (or stay hidden if it is already leaving)
+            w.animate().cancel()
+            w.alpha = 0f
+            if (owner.shown) fade(true)
+        }
         apply(owner.config, animate)
     }
 
     private fun apply(c: Car3DConfig, animate: Boolean) {
         c.paint?.let { eval("car.setPaint('#%06x')".format(it and 0xFFFFFF)) }
-        val f = c.frame
-        eval(if (f == null) "car.setFrame(null)" else "car.setFrame({x:${f.x},y:${f.y},w:${f.w},h:${f.h}})")
+        eval(frameJs(c.frame))
         eval("car.setPhotoMode(${c.photoMode})")
         eval("car.setView('${c.view}',$animate)")
     }
@@ -220,6 +254,20 @@ fun Car3DView(config: Car3DConfig, status: VehicleStatusData?, modifier: Modifie
         onDispose { Car3DHost.detach(owner, context) }
     }
     LaunchedEffect(config) { Car3DHost.configure(owner, config) }
+    val transition = LocalCarTransition.current
+    val shown = transition == null || transition.targetState == EnterExitState.Visible
+    LaunchedEffect(shown) { Car3DHost.setShown(owner, shown) }
     LaunchedEffect(status) { Car3DHost.setStatus(status) }
     AndroidView(factory = { owner.container }, modifier = modifier)
+}
+
+/** The enter/exit transition of the screen being composed, so the car can fade with it. */
+val LocalCarTransition = staticCompositionLocalOf<Transition<EnterExitState>?> { null }
+
+/** composable() that also tells the 3D car when its screen is entering or leaving. */
+fun NavGraphBuilder.carComposable(
+    route: String,
+    content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit
+) = composable(route) { entry ->
+    CompositionLocalProvider(LocalCarTransition provides transition) { content(entry) }
 }

@@ -172,7 +172,7 @@ fun TopDownCar(
             // with everything closed, the page fades its canvas and this photo (same footprint)
             // shows through; while anything is open, the 3D car shows it instead.
             val photoAlpha by animateFloatAsState(
-                if (!Car3DHost.ready || Car3DHost.photoShown) 1f else 0f, tween(450), label = "topPhoto"
+                if (!Car3DHost.ready || Car3DHost.photoShown) 1f else 0f, tween(700), label = "topPhoto"
             )
             photo?.let { Image(bitmap = it, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = carMod.alpha(photoAlpha)) }
             highlight?.let { Image(bitmap = it, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = carMod.alpha(photoAlpha)) }
