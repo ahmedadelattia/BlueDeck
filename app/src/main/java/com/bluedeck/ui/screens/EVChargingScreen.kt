@@ -178,7 +178,8 @@ fun EVChargingScreen(
                     charging = charging,
                     paintOverride = PaintPrefs.get(ctx, vehicle?.vin),
                     onChoosePaint = null,
-                    live3d = true,   // the 3D car turns to its port and shows the plug when plugged in
+                    live3d = true,
+                    portView = true,   // the 3D car turns to its port and shows the plug when plugged in
                     status3d = status
                 )
 

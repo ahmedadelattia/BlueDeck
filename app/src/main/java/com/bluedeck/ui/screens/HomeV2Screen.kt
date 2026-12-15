@@ -639,6 +639,8 @@ internal fun HeroCar(
     customImageUri: String? = null,
     // when given (Home), the Ioniq 5 is the live 3D car: handles, doors and trunk follow it
     live3d: Boolean = false,
+    // always show the port side with the mock charger (the Charging screen)
+    portView: Boolean = false,
     status3d: com.bluedeck.data.models.VehicleStatusData? = null
 ) {
     val context = LocalContext.current
@@ -685,7 +687,7 @@ internal fun HeroCar(
         val use3d = ioniq5 && live3d && customImageUri.isNullOrBlank()
         when {
             use3d -> com.bluedeck.ui.car3d.Car3DView(
-                com.bluedeck.ui.car3d.Car3DConfig(view = "hero", paint = target ?: 0xFF254A9E.toInt()),
+                com.bluedeck.ui.car3d.Car3DConfig(view = if (portView) "charge" else "hero", paint = target ?: 0xFF254A9E.toInt()),
                 status3d,
                 Modifier.fillMaxSize().semantics { contentDescription = description }
             )
