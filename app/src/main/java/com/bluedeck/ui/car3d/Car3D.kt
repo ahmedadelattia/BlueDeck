@@ -3,6 +3,7 @@ package com.bluedeck.ui.car3d
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color as AColor
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
@@ -86,10 +87,21 @@ object Car3DHost {
         eval(js)
     }
 
-    internal class Owner(val container: FrameLayout) {
+    internal class Owner(val container: FrameLayout, val key: String) {
         var config: Car3DConfig = Car3DConfig("hero")
-        var shown = true   // false while its screen is navigating away
+        /** A still of the car, shown while this screen does not hold the live view (leaving, or a back-swipe preview). */
+        val snap = android.widget.ImageView(container.context).apply {
+            scaleType = android.widget.ImageView.ScaleType.FIT_XY
+            visibility = android.view.View.GONE
+            container.addView(this, FrameLayout.LayoutParams(-1, -1))
+        }
     }
+
+    /** Last still of the car per screen, so a screen shows its car even while it does not hold the live view. */
+    private val snaps = LinkedHashMap<String, android.graphics.Bitmap>()
+
+    /** What the page currently has, so re-attaching a screen never replays a camera move. */
+    private var applied: Car3DConfig? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun webView(context: Context): WebView = web ?: WebView(context.applicationContext).also { w ->
@@ -132,7 +144,8 @@ object Car3DHost {
                 ready = false
                 photoShown = false
                 pending.clear()
-                owners.lastOrNull()?.let { moveTo(it, view.context, animate = false) }
+                applied = null
+                relocate(animate = false)
                 lastState?.let { eval(it) }   // queued until the new page is ready
                 photoJs?.let { eval(it) }
                 return true
@@ -168,67 +181,100 @@ object Car3DHost {
         w.evaluateJavascript("window.car&&($js)", null)
     }
 
-    // ---- ownership: the most recently shown screen holds the WebView ----
+    // ---- ownership: the screen on top of the back stack holds the WebView ----
 
-    internal fun attach(owner: Owner, context: Context) {
+    internal fun attach(owner: Owner) {
         owners.remove(owner)
         owners.addLast(owner)
-        moveTo(owner, context, animate = true)
+        relocate(animate = true)
     }
 
-    /** Screens fade the car with their own enter/exit, so it never sits on top of another screen. */
-    internal fun setShown(owner: Owner, shown: Boolean) {
-        if (owner.shown == shown) return
-        owner.shown = shown
-        if (owners.lastOrNull() === owner) fade(shown)
-    }
-
-    private fun fade(inOut: Boolean) {
-        val w = web ?: return
-        w.animate().cancel()
-        w.animate().alpha(if (inOut) 1f else 0f).setDuration(if (inOut) 450L else 220L).start()
-    }
-
-    internal fun detach(owner: Owner, context: Context) {
-        val wasTop = owners.lastOrNull() === owner
+    internal fun detach(owner: Owner) {
         owners.remove(owner)
-        val w = web ?: return
-        if (w.parent === owner.container) owner.container.removeView(w)
-        if (wasTop) owners.lastOrNull()?.let { moveTo(it, context, animate = true) }
+        relocate(animate = true)
+    }
+
+    /** A screen that is not holding the live car shows its last still instead (or nothing, if it has none). */
+    internal fun showSnap(owner: Owner) {
+        val holds = web?.parent === owner.container
+        val bmp = snaps[owner.key]
+        if (!holds && bmp != null) { owner.snap.setImageBitmap(bmp); owner.snap.visibility = android.view.View.VISIBLE }
+        else if (!holds) owner.snap.visibility = android.view.View.GONE
     }
 
     internal fun configure(owner: Owner, config: Car3DConfig) {
-        val old = owner.config
         owner.config = config
-        if (old == config || owners.lastOrNull() !== owner) return
-        // send only what changed: a moving frame (Climate's sheet) must not restart the camera glide
-        if (old.paint != config.paint) config.paint?.let { eval("car.setPaint('#%06x')".format(it and 0xFFFFFF)) }
-        if (old.frame != config.frame) eval(frameJs(config.frame))
-        if (old.photoMode != config.photoMode) eval("car.setPhotoMode(${config.photoMode})")
-        if (old.view != config.view) eval("car.setView('${config.view}',true)")
+        if (owners.lastOrNull() === owner && web?.parent === owner.container) send(config, animate = true)
+    }
+
+    private var moving = false
+
+    /**
+     * Puts the live car in the top screen. If another screen has it, that screen first keeps a still of
+     * it (so it fades out with its car in place), then the live view moves. The view arrives fully
+     * visible and rides the new screen's own transition; the camera only moves if the view changed.
+     */
+    private fun relocate(animate: Boolean) {
+        if (moving) return
+        val target = owners.lastOrNull() ?: return
+        val w = webView(target.container.context)
+        val from = owners.firstOrNull { it.container === w.parent } ?: allOwners[w.parent]
+        if (w.parent === target.container) { send(target.config, animate); return }
+        val finish = {
+            moving = false
+            val t = owners.lastOrNull()
+            if (t != null && w.parent !== t.container) {
+                (w.parent as? ViewGroup)?.removeView(w)
+                w.animate().cancel(); w.alpha = 1f
+                t.container.addView(w, FrameLayout.LayoutParams(-1, -1))
+                send(t.config, animate)
+                // the still underneath stays a moment so there is no blank frame while the live view draws
+                main.postDelayed({ if (w.parent === t.container) t.snap.visibility = android.view.View.GONE }, 120L)
+            }
+        }
+        if (from != null && w.isAttachedToWindow && w.width > 0 && w.height > 0) {
+            moving = true
+            capture(w, from) { finish() }
+        } else finish()
+    }
+
+    /** Every owner by its container, including ones no longer on top (for snapshots on the way out). */
+    private val allOwners = java.util.WeakHashMap<Any, Owner>()
+    internal fun register(owner: Owner) { allOwners[owner.container] = owner }
+
+    private fun capture(w: WebView, owner: Owner, done: () -> Unit) {
+        val activity = generateSequence(owner.container.context) { (it as? android.content.ContextWrapper)?.baseContext }
+            .firstOrNull { it is android.app.Activity } as? android.app.Activity
+        if (activity == null || Build.VERSION.SDK_INT < 26) { done(); return }
+        val loc = IntArray(2).also { w.getLocationInWindow(it) }
+        val bmp = android.graphics.Bitmap.createBitmap(w.width, w.height, android.graphics.Bitmap.Config.ARGB_8888)
+        var called = false
+        val once = { if (!called) { called = true; done() } }
+        try {
+            android.view.PixelCopy.request(activity.window,
+                android.graphics.Rect(loc[0], loc[1], loc[0] + w.width, loc[1] + w.height), bmp, { r ->
+                    if (r == android.view.PixelCopy.SUCCESS) {
+                        snaps.remove(owner.key); snaps[owner.key] = bmp
+                        while (snaps.size > 6) snaps.remove(snaps.keys.first())
+                        owner.snap.setImageBitmap(bmp); owner.snap.visibility = android.view.View.VISIBLE
+                    }
+                    once()
+                }, main)
+        } catch (e: Exception) { once() }
+        main.postDelayed({ once() }, 80L)   // never hold the move up for long
+    }
+
+    /** Sends only what the page does not already have; a moving frame or a re-attach never restarts a glide. */
+    private fun send(c: Car3DConfig, animate: Boolean) {
+        val a = applied
+        if (c.paint != null && c.paint != a?.paint) eval("car.setPaint('#%06x')".format(c.paint and 0xFFFFFF))
+        if (a == null || c.frame != a.frame) eval(frameJs(c.frame))
+        if (a == null || c.photoMode != a.photoMode) eval("car.setPhotoMode(${c.photoMode})")
+        if (a == null || c.view != a.view) eval("car.setView('${c.view}',${animate && a != null})")
+        applied = c.copy(paint = c.paint ?: a?.paint)
     }
 
     private fun frameJs(f: Car3DFrame?) = if (f == null) "car.setFrame(null)" else "car.setFrame({x:${f.x},y:${f.y},w:${f.w},h:${f.h}})"
-
-    private fun moveTo(owner: Owner, context: Context, animate: Boolean) {
-        val w = webView(context)
-        (w.parent as? ViewGroup)?.takeIf { it !== owner.container }?.removeView(w)
-        if (w.parent == null) {
-            owner.container.addView(w, FrameLayout.LayoutParams(-1, -1))
-            // arrive invisible, then fade in with the screen (or stay hidden if it is already leaving)
-            w.animate().cancel()
-            w.alpha = 0f
-            if (owner.shown) fade(true)
-        }
-        apply(owner.config, animate)
-    }
-
-    private fun apply(c: Car3DConfig, animate: Boolean) {
-        c.paint?.let { eval("car.setPaint('#%06x')".format(it and 0xFFFFFF)) }
-        eval(frameJs(c.frame))
-        eval("car.setPhotoMode(${c.photoMode})")
-        eval("car.setView('${c.view}',$animate)")
-    }
 
     /** Doors, trunk, handles and lights follow the car's reported status. */
     fun setStatus(status: VehicleStatusData?) {
@@ -255,29 +301,32 @@ object Car3DHost {
 @Composable
 fun Car3DView(config: Car3DConfig, status: VehicleStatusData?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val key = LocalCarKey.current
     val owner = remember {
         Car3DHost.Owner(object : FrameLayout(context) {
             override fun onInterceptTouchEvent(ev: MotionEvent) = true
             @SuppressLint("ClickableViewAccessibility")
             override fun onTouchEvent(event: MotionEvent) = false
-        }.apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS })
+        }.apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }, key)
+            .also { it.config = config; Car3DHost.register(it); Car3DHost.showSnap(it) }
     }
-    // Only the screen on top of the back stack holds the car. While a back swipe is being dragged the
-    // screen underneath is drawn as a preview, but it is not on top until the swipe is let go, so the
-    // car stays where it is; a cancelled swipe changes nothing.
+    // Only the screen on top of the back stack holds the live car. A back-swipe preview of the screen
+    // underneath shows that screen's last still instead, and a cancelled swipe changes nothing.
     val isTop = LocalCarIsTop.current
     if (isTop) {
         DisposableEffect(owner) {
             owner.config = config
-            Car3DHost.attach(owner, context)
-            onDispose { Car3DHost.detach(owner, context) }
+            Car3DHost.attach(owner)
+            onDispose { Car3DHost.detach(owner) }
         }
     }
     LaunchedEffect(config) { Car3DHost.configure(owner, config) }
-    LaunchedEffect(isTop) { Car3DHost.setShown(owner, isTop) }
     LaunchedEffect(status) { Car3DHost.setStatus(status) }
     AndroidView(factory = { owner.container }, modifier = modifier)
 }
+
+/** Which screen (back-stack entry) the car is being composed for; its still is kept under this key. */
+val LocalCarKey = staticCompositionLocalOf { "default" }
 
 /** The enter/exit transition of the screen being composed, so the car can fade with it. */
 val LocalCarTransition = staticCompositionLocalOf<Transition<EnterExitState>?> { null }
@@ -296,5 +345,5 @@ fun NavGraphBuilder.carComposable(
     val nav = LocalCarNav.current
     val top = nav?.currentBackStackEntryAsState()?.value
     val isTop = top == null || top.id == entry.id
-    CompositionLocalProvider(LocalCarTransition provides transition, LocalCarIsTop provides isTop) { content(entry) }
+    CompositionLocalProvider(LocalCarTransition provides transition, LocalCarIsTop provides isTop, LocalCarKey provides entry.id) { content(entry) }
 }
