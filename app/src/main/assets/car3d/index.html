@@ -237,6 +237,26 @@ function rig(root){
   root.traverse(o=>{if(o.isMesh&&!isInt(o))o.material.clippingPlanes=[clip];});
   tp.traverse(o=>{if(o.isMesh){const i=TAIL.indexOf(o.material),j=PAINT.indexOf(o.material);o.material=o.material.clone();if(i>=0)TAIL[i]=o.material;if(j>=0&&/__Object_0$/.test(o.name))PAINT.push(o.material);o.material.clippingPlanes=[clip];TGM.push(o.material);}});   // an open tailgate stays visible from above
 }
+
+// ---- app: the top-down photo lives in the scene as a flat sheet on the car's footprint. Going overhead, the 3D car
+// fades out and the sheet fades in on the same glide, so there is only one image to time and nothing can misalign.
+let PF=0,PLANE=null,MATS=null;
+function makePlane(t){const sx=2*MD.x/(PH.x1-PH.x0),sz=(MD.zf-MD.zr)/(PH.y1-PH.y0);
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(PH.w*sx,PH.h*sz),new THREE.MeshBasicMaterial({map:t,transparent:true,opacity:0,depthTest:false,depthWrite:false,side:THREE.DoubleSide,toneMapped:false}));
+  m.rotation.x=Math.PI/2;m.scale.x=-1;   // texture top = nose; photo's right = passenger side
+  m.position.set((PH.x0+PH.x1)/2*0+((PH.x0+PH.x1)/2-PH.w/2)*sx,1.05,MD.zf-(PH.h/2-PH.y0)*sz);m.renderOrder=10;m.visible=false;return m;}
+function embedBlend(closed,now,dt){
+  if(!PLANE||!window.ROOT)return false;
+  const wantTop=PHOTO_MODE&&(view==='top'||view==='map')&&closed&&!orbited;
+  const tg=wantTop?(camTw?Math.min(1,Math.max(0,((now-camTw.t0)/camTw.dur-0.45)/0.55)):1):0;
+  const nf=tg>PF?Math.min(tg,PF+dt/350):Math.max(tg,PF-dt/350);
+  if(nf===PF)return false;PF=nf;
+  PLANE.material.opacity=PF;PLANE.visible=PF>0.001;
+  if(!MATS){MATS=[];ROOT.traverse(o=>{if(o.isMesh)for(const m of [].concat(o.material))if(!MATS.some(x=>x.m===m))MATS.push({m,t:m.transparent,o:m.opacity});});}
+  for(const x of MATS){x.m.transparent=PF>0.001||x.t;x.m.opacity=x.o*(1-PF);}
+  ROOT.visible=PF<0.999;
+  const on=PF>0.98;if(on!==photoOn){photoOn=on;if(bridge)bridge.photo(on);}
+  return true;}
 const ease=x=>x<.5?4*x*x*x:1-(-2*x+2)**3/2;
 function apply(){
   parts.hFL&&['FL','FR','RL','RR'].forEach(id=>{parts['h'+id].t=st.unlocked?1:0;parts['d'+id].t=st.doors[id];});
@@ -262,7 +282,7 @@ photo.onload=()=>{photoReady=true;ask();};
 ctl.addEventListener('start',()=>{orbited=true;ask();});
 // the API the app's WebView will call
 const flash=()=>{flashUntil=performance.now()+(reduce?0:900);ask();};
-window.car={flash,setPhoto(u){photoReady=false;photo.src=u;},
+window.car={flash,setPhoto(u){if(EMBED){new THREE.TextureLoader().load(u,t=>{t.colorSpace=THREE.SRGBColorSpace;if(PLANE){PLANE.material.map=t;PLANE.material.needsUpdate=true;}else{PLANE=makePlane(t);scene.add(PLANE);}ask();});return;}photoReady=false;photo.src=u;},
   setPhotoMode(b){PHOTO_MODE=!!b;ask();},
   setFrame(f){FRAME=f;size();if(view==='top'&&!camTw){const ps=pose('top');setOff(...ps.off);place(D(VIEWS.top.az),D(VIEWS.top.el),ps.d,ps.t);}ask();},
   setPaint(hex){for(const m of PAINT)m.color.set(hex);ask();},setState(s){st={...st,...s,doors:{...st.doors,...(s.doors||{})}};apply();},setView,
@@ -310,7 +330,8 @@ function frame(now){
   {const closed=!Object.values(parts).some(p=>p!==parts.hFL&&p!==parts.hFR&&p!==parts.hRL&&p!==parts.hRR&&p!==parts.port&&(p.v>0||p.t>0));
    const want=(EMBED?PHOTO_MODE:!!photo.getAttribute('src')&&photoReady)&&(view==='top'&&clipV<=2.2||view==='map')&&(!camTw||(now-camTw.t0)/camTw.dur>=0.5)&&closed&&!orbited;   // start fading in before the glide ends
    if(want&&!photoOn&&!EMBED)placePhoto();
-   if(want!==photoOn){photoOn=want;if(!EMBED)photo.style.opacity=want?1:0;R.domElement.style.opacity=want?0:1;if(bridge)bridge.photo(want);}}
+   if(!EMBED&&want!==photoOn){photoOn=want;photo.style.opacity=want?1:0;R.domElement.style.opacity=want?0:1;}
+   if(EMBED&&embedBlend(closed,now,dt))moving=true;}
   if(moving||need){R.render(scene,cam);need=false;}
   requestAnimationFrame(frame);
 }
@@ -318,7 +339,7 @@ const pct=document.getElementById('pct');
 const fail=e=>{document.getElementById('load').textContent='Could not load the car model ('+(e&&e.message||e)+').';window.DONE=true;};
 // cabin tone matched to the top-down photo's grey interior, so the crossfade blends instead of flashing
 const SEAT='#4a4c50';
-const ready=(g,g2)=>{scene.add(g.scene);
+const ready=(g,g2)=>{scene.add(g.scene);window.ROOT=g.scene;
   if(g2){ // detailed cabin (app build only): replaces the model's own simple interior
     g.scene.traverse(o=>{if(o.isMesh&&/int_/.test(o.name+(o.parent?o.parent.name:'')))o.visible=false;});
     g2.scene.traverse(o=>{if(o.isMesh){o.name='int_n_'+o.name;o.material.envMapIntensity=0.7;o.material.clippingPlanes=[clip];if(o.material.name==='n_seat')o.material.color.set(SEAT);}});g.scene.add(g2.scene);}

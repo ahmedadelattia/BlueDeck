@@ -171,11 +171,9 @@ fun TopDownCar(
             // The shared 3D car glides here from the Home view and drops its roof. Once it settles
             // with everything closed, the page fades its canvas and this photo (same footprint)
             // shows through; while anything is open, the 3D car shows it instead.
-            val photoAlpha by animateFloatAsState(
-                if (!Car3DHost.ready || Car3DHost.photoShown) 1f else 0f, tween(300), label = "topPhoto"
-            )
-            photo?.let { Image(bitmap = it, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = carMod.alpha(photoAlpha)) }
-            highlight?.let { Image(bitmap = it, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = carMod.alpha(photoAlpha)) }
+            // the photo itself lives inside the 3D scene now; this copy only covers the moment before it loads
+            val photoAlpha = if (Car3DHost.ready) 0f else 1f
+            LaunchedEffect(photo) { Car3DHost.setPhoto(photo) }
             Car3DView(
                 Car3DConfig(view = "top", frame = Car3DFrame(pad / fw, 0f, TOP_W / fw, 1f), photoMode = true, paint = paint),
                 status,
@@ -207,8 +205,8 @@ fun TopDownCar(
 
                 // charge cable: same curve language as the Home hero, fading as it leaves the car
                 // the 3D car draws its own plug and cable, so this one only rides along with the photo
-                if (plugged && photoAlpha > 0f) {
-                    val a = (if (charging) 1f else 0.55f) * photoAlpha
+                if (plugged && (!Car3DHost.ready || Car3DHost.photoShown)) {
+                    val a = if (charging) 1f else 0.55f
                     val p0 = o(PORT)
                     val path = Path().apply {
                         moveTo(p0.x, p0.y)

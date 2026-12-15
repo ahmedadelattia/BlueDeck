@@ -415,10 +415,8 @@ internal fun ClimateCar(
     }
     // Same shared 3D car as Home and Status: it glides in, drops its roof and settles on this photo's
     // footprint, then the photo takes over. Seat glows and tap targets stay on top either way.
-    val photoAlpha by androidx.compose.animation.core.animateFloatAsState(
-        if (!com.bluedeck.ui.car3d.Car3DHost.ready || com.bluedeck.ui.car3d.Car3DHost.photoShown) 1f else 0f,
-        androidx.compose.animation.core.tween(300), label = "climatePhoto"
-    )
+    val photoAlpha = if (com.bluedeck.ui.car3d.Car3DHost.ready) 0f else 1f
+    LaunchedEffect(photo) { com.bluedeck.ui.car3d.Car3DHost.setPhoto(photo) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val bw = maxWidth.value
         val bh = maxHeight.value

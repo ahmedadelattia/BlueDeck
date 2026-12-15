@@ -16,6 +16,7 @@ import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Transition
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -68,6 +69,21 @@ object Car3DHost {
         private set
 
     private var lastState: String? = null
+    private var lastPhoto: androidx.compose.ui.graphics.ImageBitmap? = null
+    private var photoJs: String? = null
+
+    /** The top-down photo (paint and interior baked in) becomes a sheet inside the 3D scene. */
+    suspend fun setPhoto(bmp: androidx.compose.ui.graphics.ImageBitmap?) {
+        if (bmp == null || bmp === lastPhoto) return
+        val js = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val out = java.io.ByteArrayOutputStream()
+            bmp.asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            "car.setPhoto('data:image/png;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP) + "')"
+        }
+        lastPhoto = bmp
+        photoJs = js
+        eval(js)
+    }
 
     internal class Owner(val container: FrameLayout) {
         var config: Car3DConfig = Car3DConfig("hero")
@@ -117,6 +133,7 @@ object Car3DHost {
                 pending.clear()
                 owners.lastOrNull()?.let { moveTo(it, view.context, animate = false) }
                 lastState?.let { eval(it) }   // queued until the new page is ready
+                photoJs?.let { eval(it) }
                 return true
             }
         }
