@@ -11,7 +11,7 @@
 html,body{height:100%}
 body{margin:0;background:radial-gradient(120% 70% at 50% 62%,#24272c 0%,var(--bg) 62%);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
 #stage{position:fixed;inset:0}
-canvas{display:block;width:100%;height:100%;touch-action:none;transition:opacity .4s ease-out}
+canvas{display:block;width:100%;height:100%;touch-action:none;transition:opacity .3s ease-out}
 #photo{position:absolute;left:0;top:0;opacity:0;transition:opacity .45s;pointer-events:none;max-width:none}
 header{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;pointer-events:none}
 header>*{pointer-events:auto}
@@ -114,7 +114,7 @@ function setViewNow(v,anim=true){const prev=view;
   vHero.setAttribute('aria-pressed',v==='hero');vTop.setAttribute('aria-pressed',v==='top');
   to.fov=P.fov;if(!anim||reduce){cam.fov=P.fov;setOff(...to.off);place(to.az,to.el,to.d,to.t);ctl.update();ask();return;}
   const fr=sph();fr.fov=cam.fov;fr.off=[offX,offY];orbited=false;let da=to.az-fr.az;da=((da+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
-  camTw={fr,to,da,t0:performance.now(),dur:window.TWDUR||1200};ctl.enabled=false;ask();}
+  camTw={fr,to,da,t0:performance.now(),dur:window.TWDUR||1000};ctl.enabled=false;ask();}
 
 // ---------- car rig ----------
 const parts={},PORT={};let lastPlug=null;   // key -> {o, axis, ang, v, t, dur}
@@ -308,7 +308,7 @@ function frame(now){
     place(fr.az+da*e,fr.el+(to.el-fr.el)*e,Math.exp(Math.log(dz)+(Math.log(dzTo)-Math.log(dz))*e),fr.t.clone().lerp(to.t,e));
     if(k>=1){camTw=null;ctl.enabled=!EMBED;ctl.update();}moving=true;}
   {const closed=!Object.values(parts).some(p=>p!==parts.hFL&&p!==parts.hFR&&p!==parts.hRL&&p!==parts.hRR&&p!==parts.port&&(p.v>0||p.t>0));
-   const want=(EMBED?PHOTO_MODE:!!photo.getAttribute('src')&&photoReady)&&(view==='top'&&clipV<=1.5||view==='map')&&(!camTw||(now-camTw.t0)/camTw.dur>=0.68)&&closed&&!orbited;   // start fading in before the glide ends
+   const want=(EMBED?PHOTO_MODE:!!photo.getAttribute('src')&&photoReady)&&(view==='top'&&clipV<=2.2||view==='map')&&(!camTw||(now-camTw.t0)/camTw.dur>=0.5)&&closed&&!orbited;   // start fading in before the glide ends
    if(want&&!photoOn&&!EMBED)placePhoto();
    if(want!==photoOn){photoOn=want;if(!EMBED)photo.style.opacity=want?1:0;R.domElement.style.opacity=want?0:1;if(bridge)bridge.photo(want);}}
   if(moving||need){R.render(scene,cam);need=false;}
