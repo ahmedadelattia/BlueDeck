@@ -23,6 +23,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -261,15 +262,19 @@ fun Car3DView(config: Car3DConfig, status: VehicleStatusData?, modifier: Modifie
             override fun onTouchEvent(event: MotionEvent) = false
         }.apply { importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS })
     }
-    DisposableEffect(owner) {
-        owner.config = config
-        Car3DHost.attach(owner, context)
-        onDispose { Car3DHost.detach(owner, context) }
+    // Only the screen on top of the back stack holds the car. While a back swipe is being dragged the
+    // screen underneath is drawn as a preview, but it is not on top until the swipe is let go, so the
+    // car stays where it is; a cancelled swipe changes nothing.
+    val isTop = LocalCarIsTop.current
+    if (isTop) {
+        DisposableEffect(owner) {
+            owner.config = config
+            Car3DHost.attach(owner, context)
+            onDispose { Car3DHost.detach(owner, context) }
+        }
     }
     LaunchedEffect(config) { Car3DHost.configure(owner, config) }
-    val transition = LocalCarTransition.current
-    val shown = transition == null || transition.targetState == EnterExitState.Visible
-    LaunchedEffect(shown) { Car3DHost.setShown(owner, shown) }
+    LaunchedEffect(isTop) { Car3DHost.setShown(owner, isTop) }
     LaunchedEffect(status) { Car3DHost.setStatus(status) }
     AndroidView(factory = { owner.container }, modifier = modifier)
 }
@@ -277,10 +282,19 @@ fun Car3DView(config: Car3DConfig, status: VehicleStatusData?, modifier: Modifie
 /** The enter/exit transition of the screen being composed, so the car can fade with it. */
 val LocalCarTransition = staticCompositionLocalOf<Transition<EnterExitState>?> { null }
 
-/** composable() that also tells the 3D car when its screen is entering or leaving. */
+/** Whether the screen being composed is the top of the back stack (false for a back-swipe preview). */
+val LocalCarIsTop = staticCompositionLocalOf { true }
+
+/** The nav controller whose back stack decides which screen holds the car. */
+val LocalCarNav = staticCompositionLocalOf<androidx.navigation.NavController?> { null }
+
+/** composable() that also tells the 3D car when its screen is entering or leaving, and whether it is on top. */
 fun NavGraphBuilder.carComposable(
     route: String,
     content: @Composable AnimatedContentScope.(NavBackStackEntry) -> Unit
 ) = composable(route) { entry ->
-    CompositionLocalProvider(LocalCarTransition provides transition) { content(entry) }
+    val nav = LocalCarNav.current
+    val top = nav?.currentBackStackEntryAsState()?.value
+    val isTop = top == null || top.id == entry.id
+    CompositionLocalProvider(LocalCarTransition provides transition, LocalCarIsTop provides isTop) { content(entry) }
 }

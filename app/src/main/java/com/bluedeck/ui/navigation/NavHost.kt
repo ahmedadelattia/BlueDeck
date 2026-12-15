@@ -40,6 +40,7 @@ fun BlueDeckNavHost(
     val vehicleViewModel: VehicleViewModel = hiltViewModel()
     val servicePinPrompt by vehicleViewModel.servicePinPrompt.collectAsStateWithLifecycle()
 
+    androidx.compose.runtime.CompositionLocalProvider(com.bluedeck.ui.car3d.LocalCarNav provides navController) {
     NavHost(
         navController = navController,
         startDestination = startDestination
@@ -178,6 +179,7 @@ fun BlueDeckNavHost(
                 onNavigateBack = { navController.popBackStack() }
             )
         }
+    }
     }
 
     servicePinPrompt?.let { prompt ->
