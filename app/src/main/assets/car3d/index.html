@@ -322,6 +322,7 @@ const ready=(g,g2)=>{scene.add(g.scene);
   if(g2){ // detailed cabin (app build only): replaces the model's own simple interior
     g.scene.traverse(o=>{if(o.isMesh&&/int_/.test(o.name+(o.parent?o.parent.name:'')))o.visible=false;});
     g2.scene.traverse(o=>{if(o.isMesh){o.name='int_n_'+o.name;o.material.envMapIntensity=0.7;o.material.clippingPlanes=[clip];if(o.material.name==='n_seat')o.material.color.set(SEAT);}});g.scene.add(g2.scene);}
+  if(!g2)g.scene.traverse(o=>{if(o.isMesh&&/^Int_(Seat|Console|DashLow)$/.test(o.material.name)){o.material=o.material.clone();o.material.color.set(SEAT);}});
   rig(g.scene);document.getElementById('load').remove();
   size();setView('hero',false);apply();window.DONE=true;requestAnimationFrame(frame);if(bridge)bridge.ready();};
 async function bytes(url,show){

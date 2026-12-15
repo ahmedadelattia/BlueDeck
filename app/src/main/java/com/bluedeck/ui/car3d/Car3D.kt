@@ -53,9 +53,6 @@ data class Car3DConfig(
 object Car3DHost {
     private const val HOST = "appassets.androidplatform.net"
     private const val URL = "https://$HOST/assets/car3d/index.html?embed=1&model=car.glb"
-    // The detailed cabin (n_gray.glb) is under a licence that allows it in a built app but not in
-    // the public repo, so it is kept out of git; without it the model's own simpler cabin is used.
-    private const val CABIN = "n_gray.glb"
 
     private var web: WebView? = null
     private val main = Handler(Looper.getMainLooper())
@@ -124,8 +121,7 @@ object Car3DHost {
             }
         }
         w.addJavascriptInterface(Bridge(), "Car3DBridge")
-        val cabin = runCatching { assets.list("car3d")?.contains(CABIN) == true }.getOrDefault(false)
-        w.loadUrl(if (cabin) "$URL&model2=$CABIN" else URL)
+        w.loadUrl(URL)
     }
 
     private fun mime(path: String) = when (path.substringAfterLast('.').lowercase()) {

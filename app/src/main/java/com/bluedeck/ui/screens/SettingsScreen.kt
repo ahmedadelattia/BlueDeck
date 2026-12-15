@@ -460,7 +460,7 @@ fun SettingsScreen(
             SettingsSection(title = "3D car") {
                 Column {
                     Text(
-                        "\"Hyundai Ioniq 5 lowpoly\" by andikapratamaw (sketchfab.com/andikapratamaw), licensed CC BY 4.0 (creativecommons.org/licenses/by/4.0). Changed: cut into doors, tailgate and handles, recolored, and fitted with a cabin from the Ioniq 5 N model by geyges (Sketchfab). Rendered with three.js (MIT License, Copyright 2010-2024 three.js authors).",
+                        "\"Hyundai Ioniq 5 lowpoly\" by andikapratamaw (sketchfab.com/andikapratamaw), licensed CC BY 4.0 (creativecommons.org/licenses/by/4.0). Changed: cut into doors, tailgate and handles, recolored. Rendered with three.js (MIT License, Copyright 2010-2024 three.js authors).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

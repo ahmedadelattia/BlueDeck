@@ -4,9 +4,6 @@ Builds `app/src/main/assets/car3d/car.glb`, the interactive Ioniq 5 used on Home
 
 ## Sources
 - `source/`: "Hyundai Ioniq 5 lowpoly" by andikapratamaw on Sketchfab, CC BY 4.0. See `source/license.txt`.
-- The detailed cabin, `app/src/main/assets/car3d/n_gray.glb`, comes from the Ioniq 5 N model by geyges on Sketchfab.
-  It is under the Sketchfab Standard licence, which allows it inside a built app but not redistribution.
-  The app falls back to the base model's simpler cabin if the file is missing.
 
 ## Steps
 1. Run `python3 cut.py` in this folder. It writes `cut_gray.glb` (also `cut_green.glb` and `cut_black.glb`).
@@ -14,7 +11,6 @@ Builds `app/src/main/assets/car3d/car.glb`, the interactive Ioniq 5 used on Home
    - It hands seam slivers to the bordering part, so open doors leave no ghosts.
    - Env knobs: `DD` is the distance in metres (default 0.025), `DA` is the aspect ratio (default 8), and `NOCLEAN=1` turns sliver hand-off off.
 2. Copy `cut_gray.glb` to `app/src/main/assets/car3d/car.glb`.
-3. Optional cabin: run `python3 interior.py <N model gltf> n_gray.glb <decimate ratio>`, then `recolor.py`. Copy the result to the assets folder.
 
 ## Checks (Playwright, Chromium with swiftshader)
 - Serve this folder with `python3 -m http.server 8765 --bind 127.0.0.1` and put the three.js package under `node_modules/`.
