@@ -75,14 +75,14 @@ const D=THREE.MathUtils.degToRad, reduce=matchMedia('(prefers-reduced-motion: re
 let need=true;const ask=()=>{need=true};ctl.addEventListener('change',ask);
 
 // ---------- camera presets ----------
-const VIEWS={hero:{az:52,el:12,fov:30,t:[0,0.72,0.1]},charge:{az:-138,el:14,fov:30,t:[-1.0,0.7,-0.55]},map:{az:180,el:89.5,fov:12,t:[0,0.6,0.2]},   // map: shrinks into the location dot, roof on
+const VIEWS={hero:{az:52,el:12,fov:30,t:[0,0.72,0.1]},charge:{az:-32,el:13,fov:30,t:[-0.5,0.62,-0.5]},map:{az:180,el:89.5,fov:12,t:[0,0.6,0.2]},   // map: shrinks into the location dot, roof on
      // plugged in: the hero turns to the port side
   top:{az:180,el:89.5,fov:12,t:[0,0.6,0.2]}};   // narrow lens up top: nearly flat, like the photo
 window.VIEWS_=null;let view='hero', camTw=null;
 function band(){if(EMBED){const h=stage.clientHeight;return {h,t:0,b:0,f:h};}const h=stage.clientHeight,t=document.querySelector('header').offsetHeight,b=document.querySelector('footer').offsetHeight;return {h,t,b,f:Math.max(120,h-t-b)};}
 function fitDist(v){const fv=VIEWS[v].fov,a=cam.aspect,{h,f}=band(),tv=Math.tan(D(fv)/2)*f/h,th=Math.tan(D(fv)/2)*a;
   if(v==='top'||v==='map')return Math.max(2.75/tv,1.45/th);
-  if(v==="charge")return Math.max(5.2,2.8/th,1.2/tv);
+  if(v==="charge")return Math.max(7.8,4.5/th,1.7/tv);
   return EMBED?Math.max(5.5,3.0/th,1.3/tv):Math.max(8,2.75/th,1.3/tv);}
 function setOff(x,y){offX=x;offY=y;const w=stage.clientWidth,h=stage.clientHeight;cam.setViewOffset(w,h,x,y,w,h);cam.updateProjectionMatrix();}
 function bandOff(){const {h,t,b}=band();return [0,-((t+(h-t-b)/2)-h/2)];}
@@ -260,20 +260,22 @@ function embedBlend(closed,now,dt){
   return true;}
 
 // ---- mock wall charger beside the car (app): shows in the charging view; cable connects and glows
-const CH={grp:null,cab:null,tex:null,y:0.5,x:-2.05,z:-0.15,SC:0.95,low:null};
+const CH={grp:null,cab:null,tex:null,y:0.5,x:-1.35,z:-2.75,SC:+(Q.get('chs')||0.95),low:null,CY:+(Q.get('cy')||0.6),rot:D(24)};   // beside the car's tail, turned toward it
 function addCharger(gc){
   const grp=gc.scene,SC=CH.SC;
   grp.traverse(o=>{if(o.isMesh){o.material.roughness=0.55;o.material.metalness=0.05;o.material.envMapIntensity=0.9;if(o.name==='charger_low')CH.low=o;}});
   const post=new THREE.Mesh(new THREE.BoxGeometry(0.16,1,0.1),new THREE.MeshStandardMaterial({color:0x3b3d42,roughness:0.7}));
-  const h=CH.y/SC+0.62;post.scale.y=h;post.position.set(0.0,0.62-h/2,-0.19);grp.add(post);
+  const h=CH.y/SC+CH.CY+0.02;post.scale.y=h;post.position.set(0.0,CH.CY+0.02-h/2,-0.19);grp.add(post);
   const foot=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.03,0.3),new THREE.MeshStandardMaterial({color:0x3b3d42,roughness:0.7}));foot.position.set(0,-CH.y/SC+0.015,-0.14);grp.add(foot);
-  grp.scale.setScalar(SC);grp.rotation.y=Math.PI/2;grp.position.set(CH.x,CH.y,CH.z);grp.visible=false;
+  grp.scale.setScalar(SC);grp.rotation.y=CH.rot;grp.position.set(CH.x,CH.y,CH.z);grp.visible=false;
   ROOT.add(grp);ROOT.updateMatrixWorld(true);CH.grp=grp;
   // cable from the car's plug to the box's underside
-  const A=grp.localToWorld(new THREE.Vector3(0.0,0.6,0.1)),g0=PORT.g0,N=PORT.N,down=new THREE.Vector3(0,-1,0);
-  const p1=g0.clone().addScaledVector(N,0.2).addScaledVector(down,0.1),pe=A.clone().addScaledVector(new THREE.Vector3(1,0,0),0.1).addScaledVector(down,0.12);
-  const mid=p1.clone().lerp(pe,0.5);mid.y=Math.min(p1.y,pe.y)-0.28;
-  const curve=new THREE.CatmullRomCurve3([g0,p1,mid,pe,A]);
+  const A=grp.localToWorld(new THREE.Vector3(0.0,CH.CY,0.1)),g0=PORT.g0,N=PORT.N,down=new THREE.Vector3(0,-1,0);
+  // one smooth sag: leaves the plug straight out from the car, dips, and rises into the box from below
+  const out=new THREE.Vector3(N.x,0,N.z).normalize(),front=new THREE.Vector3(Math.sin(CH.rot),0,Math.cos(CH.rot));
+  const c1=g0.clone().addScaledVector(out,0.55).addScaledVector(down,0.12),c2=A.clone().addScaledVector(down,0.75).addScaledVector(front,0.35);
+  const curve=new THREE.CubicBezierCurve3(g0,c1,c2,A);
+  {const pts=curve.getPoints(40),low=Math.min(...pts.map(q=>q.y));if(low<0.06){c1.y+=0.06-low;c2.y+=0.06-low;}}
   const c=document.createElement('canvas');c.width=256;c.height=4;const x=c.getContext('2d'),gr=x.createLinearGradient(0,0,256,0);
   gr.addColorStop(0,'#101010');gr.addColorStop(0.35,'#202020');gr.addColorStop(0.5,'#ffffff');gr.addColorStop(0.65,'#202020');gr.addColorStop(1,'#101010');x.fillStyle=gr;x.fillRect(0,0,256,4);
   const tex=new THREE.CanvasTexture(c);tex.wrapS=THREE.RepeatWrapping;tex.repeat.x=4;CH.tex=tex;
