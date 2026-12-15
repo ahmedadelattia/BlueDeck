@@ -37,7 +37,9 @@ class StatusPollWorker @AssistedInject constructor(
 
         var stop = false
         var alertInMinutes: Long? = null
-        val recentlyFetched = System.currentTimeMillis() - preferences.lastStatusRefresh.first() < RECENT_MS
+        // While charging, checks come every 5 minutes, so "recent" has to be shorter than that.
+        val recentMs = if (preferences.chargeState.first() == "charging") 4 * 60_000L else RECENT_MS
+        val recentlyFetched = System.currentTimeMillis() - preferences.lastStatusRefresh.first() < recentMs
         if (!recentlyFetched) {
             val vehicle = vehicleFromSnapshot(snapshot)
             when (val result = repository.getVehicleStatus(
@@ -52,6 +54,9 @@ class StatusPollWorker @AssistedInject constructor(
                     preferences.cacheWidgetSnapshot(buildWidgetSnapshot(applicationContext, vehicle, result.data, "Tap to open app"))
                     VehicleWidgetProvider.refreshAll(applicationContext)
                     alertInMinutes = UnlockWatch.onStatus(applicationContext, preferences, result.data)
+                    ChargeWatch.onStatus(applicationContext, preferences, result.data)?.let { c ->
+                        alertInMinutes = minOf(alertInMinutes ?: c, c)
+                    }
                 }
                 is com.bluedeck.data.repository.Result.Error ->
                     if (result.message.contains("sign in", ignoreCase = true) || result.message.contains("session", ignoreCase = true)) stop = true
@@ -62,6 +67,8 @@ class StatusPollWorker @AssistedInject constructor(
             val newest = preferences.carReportLog.first().maxOrNull()
             val normal = PollSchedule.nextDelayMinutes(newest?.let { System.currentTimeMillis() - it })
             // If an "unlocked for 15 minutes" alert is due sooner than the usual check, check then.
+            // While charging, keep the 5-minute pace even when this run skipped its read.
+            if (alertInMinutes == null && preferences.chargeState.first() == "charging") alertInMinutes = ChargeWatch.CHARGING_POLL_MINUTES
             schedule(applicationContext, minOf(normal, alertInMinutes?.coerceAtLeast(1) ?: normal), replace = true)
         }
         return Result.success()

@@ -89,6 +89,10 @@ class PreferencesManager @Inject constructor(
         val CAR_REPORT_LOG = stringPreferencesKey("car_report_log")
         val UNLOCKED_SINCE = longPreferencesKey("unlocked_since")
         val UNLOCKED_ALERTED = booleanPreferencesKey("unlocked_alerted")
+        val CHARGE_STATE = stringPreferencesKey("charge_state")
+        val CHARGE_ALERT_START = booleanPreferencesKey("charge_alert_start")
+        val CHARGE_ALERT_DONE = booleanPreferencesKey("charge_alert_done")
+        val CHARGE_ALERT_IDLE = booleanPreferencesKey("charge_alert_idle")
         val CANADA_DEVICE_ID = stringPreferencesKey("canada_device_id")
         val EU_DEVICE_ID = stringPreferencesKey("eu_device_id")
         val EU_DEVICE_REGION = stringPreferencesKey("eu_device_region")
@@ -751,6 +755,24 @@ class PreferencesManager @Inject constructor(
             result = left
         }
         return result
+    }
+
+    /** Charging alerts: started, done or stopped early, and plugged in but not charging (off by default). */
+    val chargeAlertStart: Flow<Boolean> = dataStore.data.catch { emit(emptyPreferences()) }.map { it[CHARGE_ALERT_START] ?: true }
+    val chargeAlertDone: Flow<Boolean> = dataStore.data.catch { emit(emptyPreferences()) }.map { it[CHARGE_ALERT_DONE] ?: true }
+    val chargeAlertIdle: Flow<Boolean> = dataStore.data.catch { emit(emptyPreferences()) }.map { it[CHARGE_ALERT_IDLE] ?: false }
+    suspend fun setChargeAlertStart(on: Boolean) { dataStore.edit { it[CHARGE_ALERT_START] = on } }
+    suspend fun setChargeAlertDone(on: Boolean) { dataStore.edit { it[CHARGE_ALERT_DONE] = on } }
+    suspend fun setChargeAlertIdle(on: Boolean) { dataStore.edit { it[CHARGE_ALERT_IDLE] = on } }
+
+    /** Last charge state seen ("none", "plugged", "charging"), or null before the first reading. */
+    val chargeState: Flow<String?> = dataStore.data.catch { emit(emptyPreferences()) }.map { it[CHARGE_STATE] }
+
+    /** Stores the new charge state and returns the one it replaces. */
+    suspend fun swapChargeState(state: String): String? {
+        var previous: String? = null
+        dataStore.edit { prefs -> previous = prefs[CHARGE_STATE]; prefs[CHARGE_STATE] = state }
+        return previous
     }
 
     suspend fun setLastStatusRefresh(timestamp: Long) {

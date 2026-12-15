@@ -131,6 +131,13 @@ class SettingsViewModel @Inject constructor(
         preferencesManager.setUseDynamicColor(enabled)
     }
 
+    val chargeAlertStart = preferencesManager.chargeAlertStart.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val chargeAlertDone = preferencesManager.chargeAlertDone.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val chargeAlertIdle = preferencesManager.chargeAlertIdle.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun setChargeAlertStart(on: Boolean) = viewModelScope.launch { preferencesManager.setChargeAlertStart(on) }
+    fun setChargeAlertDone(on: Boolean) = viewModelScope.launch { preferencesManager.setChargeAlertDone(on) }
+    fun setChargeAlertIdle(on: Boolean) = viewModelScope.launch { preferencesManager.setChargeAlertIdle(on) }
+
     fun setShowRecentCommands(enabled: Boolean) = viewModelScope.launch {
         preferencesManager.setShowRecentCommands(enabled)
     }

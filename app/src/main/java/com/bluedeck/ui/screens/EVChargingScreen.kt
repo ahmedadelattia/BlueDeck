@@ -80,6 +80,7 @@ fun EVChargingScreen(
     var pendingTargetConfirm by remember { mutableStateOf(false) }
 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { vehicleViewModel.refreshCachedQuietly() } // Hyundai's copy; never wakes the car
     LaunchedEffect(Unit) { while (true) { delay(30_000L); now = System.currentTimeMillis() } }
     val age = if (lastRefresh > 0L) freshnessLabel(now - lastRefresh) else null
     val stale = statusError != null && !isLoading

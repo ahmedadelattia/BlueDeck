@@ -78,6 +78,9 @@ fun SettingsScreen(
     val themeModeKey by viewModel.themeMode.collectAsStateWithLifecycle()
     val useDynamicColor by viewModel.useDynamicColor.collectAsStateWithLifecycle()
     val showRecentCommands by viewModel.showRecentCommands.collectAsStateWithLifecycle()
+    val chargeAlertStart by viewModel.chargeAlertStart.collectAsStateWithLifecycle()
+    val chargeAlertDone by viewModel.chargeAlertDone.collectAsStateWithLifecycle()
+    val chargeAlertIdle by viewModel.chargeAlertIdle.collectAsStateWithLifecycle()
     val defaultClimateDurationMinutes by viewModel.defaultClimateDurationMinutes.collectAsStateWithLifecycle()
     val themeMode = ThemeMode.fromKey(themeModeKey)
     val servicePin by viewModel.servicePin.collectAsStateWithLifecycle()
@@ -436,6 +439,35 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            SettingsSection(title = "Charging alerts") {
+                SwitchRow(
+                    label = "Charging started",
+                    hint = "With the battery level and time left",
+                    checked = chargeAlertStart,
+                    onChecked = { viewModel.setChargeAlertStart(it) }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SwitchRow(
+                    label = "Charging done or stopped",
+                    hint = "Done at your limit, or stopped or unplugged before it",
+                    checked = chargeAlertDone,
+                    onChecked = { viewModel.setChargeAlertDone(it) }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SwitchRow(
+                    label = "Plugged in, not charging",
+                    hint = "Usually scheduled charging waiting to start",
+                    checked = chargeAlertIdle,
+                    onChecked = { viewModel.setChargeAlertIdle(it) }
+                )
+                Text(
+                    "BlueDeck reads Hyundai's copy of the car's status every 5 minutes while charging, so alerts can lag by a few minutes. It never wakes the car to check.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
                 )
             }
 

@@ -44,6 +44,10 @@ internal object CommandNotifications {
         "The car has been off and unlocked for 15 minutes. Tap to lock it.",
         com.bluedeck.widget.VehicleWidgetProvider.lockFromNotificationIntent(context))
 
+    /** Charging started, finished or stopped. One id, so a newer charging alert replaces the last. */
+    fun notifyCharging(context: Context, title: String, text: String) = post(context, "charging_alerts", "Charging",
+        "Tells you when charging starts, finishes or stops", 7121, title, text)
+
     private fun post(context: Context, channelId: String, channelName: String, channelDesc: String, id: Int, title: String, text: String, onTap: PendingIntent? = null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

@@ -308,6 +308,12 @@ class VehicleViewModel @Inject constructor(
         }
     }
 
+    /** Quietly reads Hyundai's copy of the status (never wakes the car). Used when the Charging screen opens. */
+    fun refreshCachedQuietly() {
+        val vehicle = _selectedVehicle.value ?: return
+        viewModelScope.launch { refreshStatusInternal(vehicle = vehicle, forceFromServer = false, showLoading = false) }
+    }
+
     /** The last status exactly as Hyundai returned it, before any optimistic climate overlay. */
     @Volatile private var lastRawStatus: VehicleStatusData? = null
 
@@ -367,7 +373,9 @@ class VehicleViewModel @Inject constructor(
                     val status = retainOptimisticClimateIfNeeded(result.data)
                     _vehicleStatus.value = status
                     status.reportedAtMillis?.let { preferencesManager.recordCarReport(it) }
-                    com.bluedeck.data.poll.UnlockWatch.onStatus(appContext, preferencesManager, status)
+                    val unlockIn = com.bluedeck.data.poll.UnlockWatch.onStatus(appContext, preferencesManager, status)
+                    val chargeIn = com.bluedeck.data.poll.ChargeWatch.onStatus(appContext, preferencesManager, status)
+                    listOfNotNull(unlockIn, chargeIn).minOrNull()
                         ?.let { com.bluedeck.data.poll.StatusPollWorker.checkIn(appContext, it) }
                     cacheStatusForWidget(vehicle, status, "Updated from BlueDeck")
                     repository.mergeSeatConfigurations(vehicle).let { merged ->
