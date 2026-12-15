@@ -288,12 +288,18 @@ function chargerFrame(now,dt){
   const show=!!CH.grp&&(view==='charge'||(view==='hero'&&st.plugged))&&PF<0.5;
   if(!CH.grp)return false;
   const plugged=!!st.plugged&&parts.port.v>0.9;
-  if(CH.grp.visible!==show){CH.grp.visible=show;}
-  CH.low.visible=!plugged;CH.cab.visible=show&&plugged;CH.boot.visible=plugged;if(PORT.cabOld)PORT.cabOld.visible=false;
+  // fade instead of popping: in once the camera is on its way round, out quickly
+  if(show){CH.wait=(CH.wait||0)+dt;if(CH.wait>260||CH.a>0)CH.a=Math.min(1,(CH.a||0)+dt/650);}
+  else{CH.wait=0;CH.a=Math.max(0,(CH.a||0)-dt/300);}
+  const a=CH.a||0,vis=a>0.005,was=CH.grp.visible;
+  if(CH.ma===undefined){CH.mats=[];CH.grp.traverse(o=>{if(o.isMesh)CH.mats.push(o.material);});CH.mats.push(CH.cab.material);}
+  if(CH.ma!==a){CH.ma=a;for(const m of CH.mats){const t=a<0.999;if(m.transparent!==t){m.transparent=t;m.needsUpdate=true;}m.opacity=a;}}
+  CH.grp.visible=vis;
+  CH.low.visible=!plugged;CH.cab.visible=vis&&plugged;CH.boot.visible=plugged;if(PORT.cabOld)PORT.cabOld.visible=false;
   const on=show&&plugged&&!!st.charging;
   CH.cab.material.emissiveIntensity=on?1.2+0.8*Math.sin(now/260):0;
   if(on)CH.tex.offset.x-=dt*0.0006;
-  return on||CH.grp.visible!==show;}
+  return on||(a>0&&a<1)||was!==vis;}
 const ease=x=>x<.5?4*x*x*x:1-(-2*x+2)**3/2;
 function apply(){
   parts.hFL&&['FL','FR','RL','RR'].forEach(id=>{parts['h'+id].t=st.unlocked?1:0;parts['d'+id].t=st.doors[id];});
