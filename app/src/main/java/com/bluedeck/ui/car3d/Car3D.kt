@@ -53,7 +53,7 @@ data class Car3DConfig(
  */
 object Car3DHost {
     private const val HOST = "appassets.androidplatform.net"
-    private const val URL = "https://$HOST/assets/car3d/index.html?embed=1&model=car.glb&charger=charger.glb&cy=0.437&caz=-0.06&chs=1.25"
+    private const val URL = "https://$HOST/assets/car3d/index.html?embed=1&model=car.glb&charger=charger.glb&cy=0.408&caz=-0.05&chs=1.25"
 
     private var web: WebView? = null
     private val main = Handler(Looper.getMainLooper())

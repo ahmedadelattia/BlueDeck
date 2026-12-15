@@ -263,17 +263,20 @@ function embedBlend(closed,now,dt){
 const CH={grp:null,cab:null,tex:null,y:0.5,x:-1.35,z:-2.75,SC:+(Q.get('chs')||0.95),low:null,CY:+(Q.get('cy')||0.6),rot:D(24)};   // beside the car's tail, turned toward it
 function addCharger(gc){
   const grp=gc.scene,SC=CH.SC;
-  grp.traverse(o=>{if(o.isMesh){o.material.roughness=0.55;o.material.metalness=0.05;o.material.envMapIntensity=0.9;if(o.name==='charger_low')CH.low=o;}});
+  grp.traverse(o=>{if(o.isMesh){o.material.roughness=0.55;o.material.metalness=0.05;o.material.envMapIntensity=0.9;o.material.side=THREE.DoubleSide;if(o.name==='charger_low')CH.low=o;}});
   const post=new THREE.Mesh(new THREE.BoxGeometry(0.16,1,0.1),new THREE.MeshStandardMaterial({color:0x3b3d42,roughness:0.7}));
-  const h=CH.y/SC+CH.CY+0.02;post.scale.y=h;post.position.set(0.0,CH.CY+0.02-h/2,-0.19);grp.add(post);
+  const PT=0.8,h=CH.y/SC+PT;post.scale.y=h;post.position.set(0.0,PT-h/2,-0.168);grp.add(post);
+  // strain-relief boot in the dock slot; the cable leaves from its tip (shown only when plugged)
+  const BL=0.07,boot=new THREE.Mesh(new THREE.CylinderGeometry(0.034,0.0135,BL,20),new THREE.MeshStandardMaterial({color:0x141517,roughness:0.6}));
+  boot.position.set(0,CH.CY-BL/2+0.004,+(Q.get('caz')||-0.05));boot.visible=false;grp.add(boot);CH.boot=boot;
   const foot=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.03,0.3),new THREE.MeshStandardMaterial({color:0x3b3d42,roughness:0.7}));foot.position.set(0,-CH.y/SC+0.015,-0.14);grp.add(foot);
   grp.scale.setScalar(SC);grp.rotation.y=CH.rot;grp.position.set(CH.x,CH.y,CH.z);grp.visible=false;
   ROOT.add(grp);ROOT.updateMatrixWorld(true);CH.grp=grp;
   // cable from the car's plug to the box's underside
-  const A=grp.localToWorld(new THREE.Vector3(0.0,CH.CY+0.005,+(Q.get('caz')||-0.06))),g0=PORT.g0,N=PORT.N,down=new THREE.Vector3(0,-1,0);
+  const A=grp.localToWorld(new THREE.Vector3(0.0,CH.CY-0.07+0.004,+(Q.get('caz')||-0.05))),g0=PORT.g0,N=PORT.N,down=new THREE.Vector3(0,-1,0);
   // one smooth sag: leaves the plug straight out from the car, dips, and rises into the box from below
   const out=new THREE.Vector3(N.x,0,N.z).normalize(),front=new THREE.Vector3(Math.sin(CH.rot),0,Math.cos(CH.rot));
-  const c1=g0.clone().addScaledVector(out,0.55).addScaledVector(down,0.12),c2=A.clone().addScaledVector(down,0.75).addScaledVector(front,0.35);
+  const c1=g0.clone().addScaledVector(out,0.55).addScaledVector(down,0.12),c2=A.clone().addScaledVector(down,0.6).addScaledVector(front,0.15);
   const curve=new THREE.CubicBezierCurve3(g0,c1,c2,A);
   {const pts=curve.getPoints(40),low=Math.min(...pts.map(q=>q.y));if(low<0.06){c1.y+=0.06-low;c2.y+=0.06-low;}}
   const c=document.createElement('canvas');c.width=256;c.height=4;const x=c.getContext('2d'),gr=x.createLinearGradient(0,0,256,0);
@@ -286,7 +289,7 @@ function chargerFrame(now,dt){
   if(!CH.grp)return false;
   const plugged=!!st.plugged&&parts.port.v>0.9;
   if(CH.grp.visible!==show){CH.grp.visible=show;}
-  CH.low.visible=!plugged;CH.cab.visible=show&&plugged;if(PORT.cabOld)PORT.cabOld.visible=false;
+  CH.low.visible=!plugged;CH.cab.visible=show&&plugged;CH.boot.visible=plugged;if(PORT.cabOld)PORT.cabOld.visible=false;
   const on=show&&plugged&&!!st.charging;
   CH.cab.material.emissiveIntensity=on?1.2+0.8*Math.sin(now/260):0;
   if(on)CH.tex.offset.x-=dt*0.0006;
