@@ -57,7 +57,14 @@ open class VehicleWidgetProvider : AppWidgetProvider() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                handleWidgetAction(context.applicationContext, action)
+                val error = handleWidgetAction(context.applicationContext, action)
+                if (intent.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false)) {
+                    com.bluedeck.automation.CommandNotifications.notifyResult(
+                        context.applicationContext,
+                        if (error == null) "Lock sent" else "Lock failed",
+                        if (error == null) "Hyundai accepted the lock request. It isn't confirmed by the car yet." else error
+                    )
+                }
             } finally {
                 pendingResult.finish()
             }
@@ -69,6 +76,18 @@ open class VehicleWidgetProvider : AppWidgetProvider() {
         private const val ACTION_LOCK = "com.bluedeck.widget.LOCK"
         private const val ACTION_UNLOCK = "com.bluedeck.widget.UNLOCK"
         private const val ACTION_CLIMATE = "com.bluedeck.widget.CLIMATE"
+        private const val EXTRA_FROM_NOTIFICATION = "from_notification"
+
+        /** Sends a lock request when fired, without opening the app. Used by the "left unlocked" notification. */
+        fun lockFromNotificationIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+            context, 60,
+            Intent(context, VehicleWidgetProvider::class.java).apply {
+                action = ACTION_LOCK
+                setPackage(context.packageName)
+                putExtra(EXTRA_FROM_NOTIFICATION, true)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         private val widgetActions = setOf(ACTION_REFRESH, ACTION_LOCK, ACTION_UNLOCK, ACTION_CLIMATE)
 
@@ -395,7 +414,7 @@ open class VehicleWidgetProvider : AppWidgetProvider() {
             else -> "Accepted by Hyundai"
         }
 
-        private suspend fun handleWidgetAction(context: Context, action: String) {
+        private suspend fun handleWidgetAction(context: Context, action: String): String? {
             val preferencesManager = PreferencesManager(context.applicationContext)
             val repository = VehicleRepository(
                 preferencesManager,
@@ -476,7 +495,9 @@ open class VehicleWidgetProvider : AppWidgetProvider() {
                 recordWidgetHistory(preferencesManager, null, actionLabel, result.message, false)
                 preferencesManager.setWidgetMessage(result.message.take(42))
                 refreshAll(context)
+                return result.message
             }
+            return null
         }
 
         private suspend fun selectedVehicle(
@@ -521,7 +542,7 @@ open class VehicleWidgetProvider : AppWidgetProvider() {
         ): Result<VehicleStatusData> {
             return when (val result = repository.getVehicleStatus(
                 vin = vehicle.vin,
-                forceRefresh = true,
+                forceRefresh = false, // Hyundai's copy only; a live pull would wake the car
                 registrationId = vehicle.regId,
                 generation = vehicle.generation,
                 brandIndicator = vehicle.brandIndicator

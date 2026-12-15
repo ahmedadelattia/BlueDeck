@@ -157,7 +157,7 @@ private open class BlueDeckAutoScreen(
     private fun refreshRow(): Row = Row.Builder()
         .setTitle("Refresh status")
         .addText("Read-only Android Auto view")
-        .setOnClickListener { refreshStatus(forceFromServer = true) }
+        .setOnClickListener { refreshStatus(forceFromServer = false) }
         .build()
 
     protected fun refreshStatus(forceFromServer: Boolean = false) {

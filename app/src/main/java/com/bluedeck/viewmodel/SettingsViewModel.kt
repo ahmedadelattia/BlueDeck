@@ -16,6 +16,9 @@ class SettingsViewModel @Inject constructor(
     private val secureCredentialsManager: SecureCredentialsManager
 ) : ViewModel() {
 
+    val carReportLog = preferencesManager.carReportLog
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val region = preferencesManager.region
         .stateIn(viewModelScope, SharingStarted.Eagerly, "US_HYUNDAI")
 

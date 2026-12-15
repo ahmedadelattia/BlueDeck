@@ -44,9 +44,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bluedeck.data.models.DriverProfile
 import com.bluedeck.data.models.VehicleLocation
+import com.bluedeck.data.models.SurroundViewSnapshot
+import androidx.compose.ui.graphics.asImageBitmap
+import com.bluedeck.ui.components.DialogButton
 import com.bluedeck.ui.components.ActionButton
 import com.bluedeck.ui.components.CommandStatusBanner
+import com.bluedeck.ui.components.AskCarDialog
 import com.bluedeck.ui.components.FreshnessLine
+import com.bluedeck.ui.components.statusFreshness
 import com.bluedeck.ui.components.freshnessLabel
 import com.bluedeck.ui.components.ControlSection
 import com.bluedeck.ui.components.ToggleControlRow
@@ -81,7 +86,10 @@ fun LocationScreen(
     // The time shown is when the car's position was last fetched, not when the rest of the status was.
     val age = if (lastFetch > 0L) freshnessLabel(now - lastFetch) else null
     // Until the car is asked directly, the position is the one that came with the last status update.
-    val statusAge = if (lastStatus > 0L) freshnessLabel(now - lastStatus) else null
+    val posFreshness = statusFreshness(status, lastStatus, now)
+    val statusAge = posFreshness.age
+    var askCar by remember { mutableStateOf(false) }
+    if (askCar) AskCarDialog(onConfirm = { vehicleViewModel.refreshLocation() }, onDismiss = { askCar = false })
     val speed = location?.speed?.takeIf { it.value > 0 }
     val moving = speed != null
 
@@ -97,7 +105,9 @@ fun LocationScreen(
                 isLoading -> "Asking the car…"
                 locationError != null -> null
                 age != null -> "Asked the car $age"
-                hasFix && statusAge != null -> "From the last status update, $statusAge"
+                hasFix && statusAge != null ->
+                    if (posFreshness.verb == "Car reported") "Position reported by the car $statusAge"
+                    else "Position from Hyundai's copy, checked $statusAge"
                 hasFix -> "Last known position. Ask the car for a fresh one."
                 else -> "Ask the car where it is."
             }
@@ -136,10 +146,10 @@ fun LocationScreen(
                 Spacer(Modifier.height(12.dp))
             }
             ActionButton(
-                label = if (hasFix) "Find my car again" else "Find my car",
+                label = if (hasFix) "Ask the car again" else "Ask the car where it is",
                 icon = Icons.Filled.MyLocation, primary = !hasFix,
                 enabled = !isLoading, loading = isLoading,
-                onClick = { vehicleViewModel.refreshLocation() }
+                onClick = { askCar = true }
             )
             if (!hasFix) {
                 Spacer(Modifier.height(16.dp))
@@ -543,11 +553,7 @@ private fun ProfileAvatar(profile: DriverProfile, size: androidx.compose.ui.unit
     }
 }
 
-/**
- * Surround view. The Hyundai camera endpoint isn't mapped yet (VehicleRepository returns an error), so
- * the screen shows the four camera positions on the car and says plainly that snapshots aren't
- * available, instead of faking a camera UI. When the endpoint lands, `snapshot` carries the images.
- */
+/** Surround view (US Hyundai). Shows the four camera views and the top-down view from the last capture. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SurroundViewScreen(
@@ -563,6 +569,21 @@ fun SurroundViewScreen(
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000L); now = System.currentTimeMillis() } }
     val age = snapshot?.capturedAtMillis?.takeIf { it > 0L }?.let { freshnessLabel(now - it) }
     val failed = commandState.status == CommandStatus.ERROR
+    var confirm by remember { mutableStateOf(false) }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Take camera snapshot?") },
+            text = {
+                Text(
+                    "This wakes the car and uses its cameras, which can take up to two minutes and uses some 12V battery. " +
+                        "Make sure the car is parked and the area around it is clear first."
+                )
+            },
+            confirmButton = { DialogButton(onClick = { confirm = false; vehicleViewModel.requestSurroundView() }) { Text("Take snapshot") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
+        )
+    }
 
     Scaffold(
         topBar = {
@@ -584,7 +605,7 @@ fun SurroundViewScreen(
                     .padding(horizontal = 20.dp, vertical = 8.dp)
             ) {
                 Text(
-                    if (got) "Cameras" else "Not available yet",
+                    if (got) "Cameras" else "No snapshot yet",
                     style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite }
                 )
@@ -593,30 +614,50 @@ fun SurroundViewScreen(
                     FreshnessLine(age = age, stale = false, loading = busy, emptyText = "Snapshot received")
                 } else {
                     Text(
-                        "BlueDeck can't fetch camera images from Hyundai yet.",
+                        "Ask the car to take a snapshot with its cameras.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Spacer(Modifier.height(16.dp))
-                SurroundCabin(vehicle = vehicle, live = got)
+                val snap = snapshot
+                if (snap != null && got) SurroundImages(snap) else SurroundCabin(vehicle = vehicle, live = false)
                 Spacer(Modifier.height(16.dp))
                 ActionButton(
-                    label = if (failed) "Try again" else "Request snapshot",
+                    label = if (failed) "Try again" else if (got) "Take a new snapshot" else "Take snapshot",
                     icon = Icons.Filled.CameraAlt, primary = false,
                     enabled = !busy, loading = busy,
-                    onClick = { vehicleViewModel.requestSurroundView() }
+                    onClick = { confirm = true }
                 )
-                if (!got) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        "The request is wired up, but Hyundai's camera endpoint isn't mapped in this app, so it will report an error.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
                 Spacer(Modifier.height(32.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun SurroundImages(snap: SurroundViewSnapshot) {
+    @Composable
+    fun tile(label: String, bmp: android.graphics.Bitmap?, mod: Modifier = Modifier) {
+        if (bmp == null) return
+        Column(mod) {
+            androidx.compose.foundation.Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = "$label camera",
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / bmp.height).clip(RoundedCornerShape(12.dp))
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        tile("Top-down", snap.top)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            tile("Front", snap.front, Modifier.weight(1f)); tile("Rear", snap.rear, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            tile("Left", snap.left, Modifier.weight(1f)); tile("Right", snap.right, Modifier.weight(1f))
         }
     }
 }

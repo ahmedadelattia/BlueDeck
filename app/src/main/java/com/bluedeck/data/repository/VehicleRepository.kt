@@ -19,6 +19,9 @@ import com.bluedeck.data.auth.OTP_REQUIRED_CODE
 import com.bluedeck.data.auth.PendingOtpChallenge
 import com.bluedeck.data.demo.DemoVehicleStore
 import com.bluedeck.data.models.*
+import kotlinx.coroutines.delay
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -4197,10 +4200,98 @@ class VehicleRepository @Inject constructor(
         )
     }
 
-    fun getSurroundViewSnapshot(vin: String): Result<SurroundViewSnapshot> {
-        val vehicleSuffix = vin.takeLast(6).takeIf { it.isNotBlank() }?.let { " for vehicle ending in $it" }.orEmpty()
-        return Result.Error(
-            "Surround View Monitor$vehicleSuffix requires Hyundai camera snapshot endpoints that are not mapped in this project yet."
+    /**
+     * US Hyundai only. Asks the car for a fresh surround-view capture, then polls until Hyundai's
+     * copy has a newer capture than the one it had before (about 2 minutes at most).
+     * Hyundai returns one JPEG with front, rear, left, right and top-down views side by side.
+     */
+    suspend fun getSurroundViewSnapshot(
+        vin: String,
+        registrationId: String,
+        generation: String,
+        brandIndicator: String,
+        onProgress: (String) -> Unit = {}
+    ): Result<SurroundViewSnapshot> {
+        if (preferencesManager.isDemoMode()) return Result.Error("Surround view isn't available in demo mode.")
+        if (isKiaUsRegion() || isCanadaRegion() || isEuropeRegion() || isAustraliaRegion()) {
+            return Result.Error("Surround view is only supported for Hyundai in the US so far.")
+        }
+        return try {
+            val token = getToken()
+            val username = getUsername()
+            val pin = getServicePin(required = true)
+            val api = getApiService()
+
+            suspend fun details() = api.getSurroundViewDetails(
+                accessToken = token, username = username, vin = vin, appCloudVin = vin, servicePin = pin,
+                registrationId = registrationId, gen = generation, brandIndicator = brandIndicator
+            )
+
+            val baseline = svmCaptureTime(details().takeIf { it.isSuccessful }?.body()?.string().orEmpty())
+            val body = JsonObject().apply {
+                addProperty("vin", vin)
+                addProperty("username", username)
+                addProperty("gen", generation)
+                addProperty("blueLinkServicePin", pin)
+            }.toString().toRequestBody("application/json;charset=UTF-8".toMediaType())
+            val request = api.requestSurroundViewCapture(
+                accessToken = token, username = username, vin = vin, appCloudVin = vin, servicePin = pin,
+                registrationId = registrationId, gen = generation, brandIndicator = brandIndicator, body = body
+            )
+            if (!request.isSuccessful) {
+                val raw = request.errorBody()?.string().orEmpty()
+                // HT_533: an earlier capture request is still pending, so just wait for it.
+                if (!raw.contains("HT_533")) {
+                    return Result.Error(extractCommandErrorMessage(raw) ?: "Surround view request failed (${request.code()})", request.code())
+                }
+            }
+
+            var waited = 0
+            while (waited < 120) {
+                onProgress("Waiting for the car's cameras, ${waited}s")
+                delay(15_000L)
+                waited += 15
+                val response = details()
+                if (!response.isSuccessful) continue
+                val raw = response.body()?.string().orEmpty()
+                val time = svmCaptureTime(raw)
+                if (time != null && time != baseline) {
+                    return parseSurroundView(raw)?.let { Result.Success(it) }
+                        ?: Result.Error("Hyundai returned a capture, but BlueDeck couldn't read the image.")
+                }
+            }
+            Result.Error("The car didn't deliver new camera images within 2 minutes. It may be asleep or out of signal.")
+        } catch (e: Exception) {
+            Result.Error(e.message ?: "Network error")
+        }
+    }
+
+    private fun svmDetail(raw: String): JsonObject? = try {
+        JsonParser.parseString(raw).asJsonObject
+            .getAsJsonArray("svmDetails")?.firstOrNull()?.asJsonObject
+            ?.getAsJsonObject("svmDetail")
+    } catch (_: Exception) { null }
+
+    private fun svmCaptureTime(raw: String): String? =
+        svmDetail(raw)?.getAsJsonObject("gpsDetail")?.get("time")?.takeIf { !it.isJsonNull }?.asString
+
+    private fun parseSurroundView(raw: String): SurroundViewSnapshot? {
+        val detail = svmDetail(raw) ?: return null
+        val b64 = detail.get("svmImage")?.takeIf { !it.isJsonNull }?.asString ?: return null
+        val sizes = detail.getAsJsonArray("imageSize")?.map { it.asInt } ?: return null
+        if (sizes.size < 5) return null
+        val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+        val strip = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        // imageSize = [stripWidth, height, cameraWidth, ?, topWidth]; scale in case the JPEG was resized.
+        val scale = strip.width.toFloat() / sizes[0]
+        val cam = (sizes[2] * scale).toInt()
+        val top = (sizes[4] * scale).toInt()
+        if (cam <= 0 || top <= 0 || cam * 4 + top > strip.width + 4) return null
+        fun slice(i: Int) = android.graphics.Bitmap.createBitmap(strip, i * cam, 0, cam, strip.height)
+        return SurroundViewSnapshot(
+            front = slice(0), rear = slice(1), left = slice(2), right = slice(3),
+            top = android.graphics.Bitmap.createBitmap(strip, cam * 4, 0, minOf(top, strip.width - cam * 4), strip.height),
+            capturedAtMillis = System.currentTimeMillis()
         )
     }
 

@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bluedeck.data.models.CommandHistoryEntry
 import com.bluedeck.ui.components.ActionButton
+import com.bluedeck.ui.components.AskCarDialog
 import com.bluedeck.ui.components.CommandStatusBanner
 import com.bluedeck.ui.components.FreshnessLine
 import com.bluedeck.ui.components.freshnessLabel
@@ -67,6 +68,8 @@ fun EVChargingScreen(
         .filter { entry -> entry.title.contains("charge", ignoreCase = true) }
         .take(5)
     var pendingChargeAction by remember { mutableStateOf<String?>(null) }
+    var askCar by remember { mutableStateOf(false) }
+    if (askCar) AskCarDialog(onConfirm = { vehicleViewModel.refreshStatus(forceFromServer = true) }, onDismiss = { askCar = false })
 
     val reportedAcTarget = evStatus?.acChargeTarget
     val reportedDcTarget = evStatus?.dcChargeTarget
@@ -269,7 +272,7 @@ fun EVChargingScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = { vehicleViewModel.refreshStatus(forceFromServer = true) }) { Text("Ask the car") }
+                    TextButton(onClick = { askCar = true }) { Text("Ask the car") }
                 }
 
                 // ── Details ──

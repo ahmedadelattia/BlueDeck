@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.bluedeck.ui.components.ActionButton
 import com.bluedeck.ui.components.CommandStatusBanner
+import com.bluedeck.ui.components.AskCarDialog
 import com.bluedeck.ui.components.FreshnessLine
 import com.bluedeck.ui.components.statusFreshness
 import com.bluedeck.viewmodel.CommandStatus
@@ -89,6 +90,8 @@ fun StatusScreen(
     val freshness = statusFreshness(status, lastRefresh, now)
     val age = freshness.age
     val stale = statusError != null && !isLoading
+    var askCar by remember { mutableStateOf(false) }
+    if (askCar) AskCarDialog(onConfirm = { vehicleViewModel.refreshStatus(true) }, onDismiss = { askCar = false })
 
     Scaffold(
         topBar = {
@@ -98,9 +101,9 @@ fun StatusScreen(
                     IconButton(onClick = onNavigateBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 actions = {
-                    IconButton(onClick = { vehicleViewModel.refreshStatus(true) }) {
+                    IconButton(onClick = { askCar = true }) {
                         if (isLoading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Filled.Refresh, "Refresh from the car")
+                        else Icon(Icons.Filled.Refresh, "Ask the car")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
@@ -128,9 +131,9 @@ fun StatusScreen(
                     )
                     Spacer(Modifier.height(20.dp))
                     ActionButton(
-                        label = "Refresh from the car", icon = Icons.Filled.Refresh, primary = true,
+                        label = "Ask the car", icon = Icons.Filled.Refresh, primary = true,
                         enabled = !isLoading, loading = isLoading,
-                        onClick = { vehicleViewModel.refreshStatus(true) }
+                        onClick = { askCar = true }
                     )
                 }
                 return@Column

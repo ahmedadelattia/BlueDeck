@@ -66,6 +66,7 @@ fun SettingsScreen(
     val region by viewModel.region.collectAsStateWithLifecycle()
     val tempUnit by viewModel.temperatureUnit.collectAsStateWithLifecycle()
     val distanceUnit by viewModel.distanceUnit.collectAsStateWithLifecycle()
+    val carReports by viewModel.carReportLog.collectAsStateWithLifecycle()
     val timeZoneMode by viewModel.timeZoneMode.collectAsStateWithLifecycle()
     val timeFormat by viewModel.timeFormat.collectAsStateWithLifecycle()
     val biometricEnabled by viewModel.biometricEnabled.collectAsStateWithLifecycle()
@@ -310,6 +311,23 @@ fun SettingsScreen(
 
             if (page == "diagnostics") {
             // ── OBD Scanner ────────────────────────────────────────────────────
+            SettingsSection(title = "") {
+                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                    Text("How often the car reports", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        com.bluedeck.data.poll.PollSchedule.describe(carReports),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "From the car's own report times. BlueDeck reads Hyundai's copy, never the car, every 15 to 60 minutes.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
             ObdScannerSettingsSection()
             SettingsSection(title = "") {
                 SettingsRow(label = "OBD diagnostics", value = "", onClick = onNavigateToObd)

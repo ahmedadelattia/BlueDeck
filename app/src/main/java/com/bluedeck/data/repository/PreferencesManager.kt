@@ -86,6 +86,9 @@ class PreferencesManager @Inject constructor(
         val WIDGET_DETAIL_THREE = stringPreferencesKey("widget_detail_three")
         val WIDGET_UPDATED_AT = longPreferencesKey("widget_updated_at")
         val WIDGET_CAR_STATE = stringPreferencesKey("widget_car_state")
+        val CAR_REPORT_LOG = stringPreferencesKey("car_report_log")
+        val UNLOCKED_SINCE = longPreferencesKey("unlocked_since")
+        val UNLOCKED_ALERTED = booleanPreferencesKey("unlocked_alerted")
         val CANADA_DEVICE_ID = stringPreferencesKey("canada_device_id")
         val EU_DEVICE_ID = stringPreferencesKey("eu_device_id")
         val EU_DEVICE_REGION = stringPreferencesKey("eu_device_region")
@@ -706,6 +709,48 @@ class PreferencesManager @Inject constructor(
         dataStore.edit { prefs ->
             if (photoUri.isNullOrBlank()) prefs.remove(CUSTOM_DASHBOARD_IMAGE_URI) else prefs[CUSTOM_DASHBOARD_IMAGE_URI] = photoUri
         }
+    }
+
+    /** Distinct times the car reported to Hyundai (the car's own timestamps), oldest first, last 80 kept. */
+    val carReportLog: Flow<List<Long>> = dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { prefs ->
+            runCatching {
+                val arr = JSONArray(prefs[CAR_REPORT_LOG].orEmpty().ifBlank { "[]" })
+                List(arr.length()) { arr.getLong(it) }
+            }.getOrDefault(emptyList())
+        }
+
+    suspend fun recordCarReport(reportedAtMillis: Long) {
+        dataStore.edit { prefs ->
+            val current = runCatching {
+                val arr = JSONArray(prefs[CAR_REPORT_LOG].orEmpty().ifBlank { "[]" })
+                List(arr.length()) { arr.getLong(it) }
+            }.getOrDefault(emptyList())
+            if (reportedAtMillis in current) return@edit
+            val updated = (current + reportedAtMillis).sorted().takeLast(80)
+            prefs[CAR_REPORT_LOG] = JSONArray(updated).toString()
+        }
+    }
+
+    /**
+     * Tracks how long the car has sat unlocked with the car off. Returns null when there is nothing to
+     * alert about, or the milliseconds left before the alert is due (0 = alert now, once).
+     */
+    suspend fun trackUnlockedWhileOff(unlockedAndOff: Boolean, evidenceAtMillis: Long, nowMillis: Long, thresholdMs: Long): Long? {
+        var result: Long? = null
+        dataStore.edit { prefs ->
+            if (!unlockedAndOff) {
+                prefs.remove(UNLOCKED_SINCE); prefs.remove(UNLOCKED_ALERTED)
+                return@edit
+            }
+            val since = prefs[UNLOCKED_SINCE] ?: evidenceAtMillis.also { prefs[UNLOCKED_SINCE] = it }
+            if (prefs[UNLOCKED_ALERTED] == true) return@edit
+            val left = (since + thresholdMs - nowMillis).coerceAtLeast(0L)
+            if (left == 0L) prefs[UNLOCKED_ALERTED] = true
+            result = left
+        }
+        return result
     }
 
     suspend fun setLastStatusRefresh(timestamp: Long) {

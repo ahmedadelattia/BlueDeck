@@ -78,6 +78,26 @@ fun FreshnessLine(
     }
 }
 
+/**
+ * Asking the car itself (not Hyundai's copy) wakes it and uses a little of the 12V battery, so it is
+ * always an explicit, confirmed action. Everything else in the app reads Hyundai's cached copy.
+ */
+@Composable
+fun AskCarDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ask the car?") },
+        text = {
+            Text(
+                "This wakes the car to get its state right now and uses a little of the 12V battery. " +
+                    "BlueDeck already checks Hyundai's copy in the background, so only do this when you need it."
+            )
+        },
+        confirmButton = { DialogButton(onClick = { onDismiss(); onConfirm() }) { Text("Ask the car") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
 /** Full-width 56dp action. Filled = the recommended action in its section; outlined = the alternative. */
 @Composable
 fun ActionButton(

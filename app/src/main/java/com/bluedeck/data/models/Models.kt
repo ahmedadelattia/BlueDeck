@@ -857,17 +857,15 @@ data class DriverProfile(
 }
 
 data class SurroundViewSnapshot(
-    val frontImageUrl: String? = null,
-    val rearImageUrl: String? = null,
-    val leftImageUrl: String? = null,
-    val rightImageUrl: String? = null,
+    val front: android.graphics.Bitmap? = null,
+    val rear: android.graphics.Bitmap? = null,
+    val left: android.graphics.Bitmap? = null,
+    val right: android.graphics.Bitmap? = null,
+    val top: android.graphics.Bitmap? = null,
     val capturedAtMillis: Long = 0L
 ) {
     val hasAnyImage: Boolean
-        get() = !frontImageUrl.isNullOrBlank() ||
-                !rearImageUrl.isNullOrBlank() ||
-                !leftImageUrl.isNullOrBlank() ||
-                !rightImageUrl.isNullOrBlank()
+        get() = front != null || rear != null || left != null || right != null || top != null
 }
 
 data class FeatureCommandRequest(

@@ -16,7 +16,7 @@ import androidx.core.app.NotificationManagerCompat
 import com.bluedeck.MainActivity
 import com.bluedeck.R
 
-/** Tracks whether any BlueDeck screen is on screen, so a result is only notified when you've left the app. */
+/** Tracks whether any BlueDeck screen is on screen. */
 object AppVisibility : Application.ActivityLifecycleCallbacks {
     @Volatile private var started = 0
     val inForeground: Boolean get() = started > 0
@@ -35,16 +35,24 @@ internal object CommandNotifications {
     private const val CHANNEL_ID = "command_results"
     private const val NOTIFICATION_ID = 7110
 
-    fun notifyResult(context: Context, title: String, text: String) {
-        if (AppVisibility.inForeground) return
+    fun notifyResult(context: Context, title: String, text: String) = post(context, CHANNEL_ID, "Command results",
+        "Tells you whether the car confirmed a lock, unlock or other command", NOTIFICATION_ID, title, text)
+
+    /** The car has been left unlocked and off. Separate channel so it can be silenced on its own. */
+    fun notifyLeftUnlocked(context: Context) = post(context, "car_alerts", "Car alerts",
+        "Warns you when the car has been left unlocked", 7111, "Car is unlocked",
+        "The car has been off and unlocked for 15 minutes. Tap to lock it.",
+        com.bluedeck.widget.VehicleWidgetProvider.lockFromNotificationIntent(context))
+
+    private fun post(context: Context, channelId: String, channelName: String, channelDesc: String, id: Int, title: String, text: String, onTap: PendingIntent? = null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Command results", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "Tells you whether the car confirmed a lock, unlock or other command"
+                NotificationChannel(channelId, channelName, NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = channelDesc
                 }
             )
         }
@@ -52,15 +60,15 @@ internal object CommandNotifications {
             context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val n = NotificationCompat.Builder(context, CHANNEL_ID)
+        val n = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(open)
+            .setContentIntent(onTap ?: open)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
             .build()
-        runCatching { NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, n) }
+        runCatching { NotificationManagerCompat.from(context).notify(id, n) }
     }
 }

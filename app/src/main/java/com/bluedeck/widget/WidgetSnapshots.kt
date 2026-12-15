@@ -147,3 +147,18 @@ internal suspend fun renderCarBitmap(context: Context, car: WidgetCarState, heig
     highlight?.let { canvas.drawBitmap(it, null, dst, paint) }
     return out
 }
+
+/** Rebuilds the vehicle identity the widget actions and background polling need from the cached snapshot. */
+internal fun vehicleFromSnapshot(snapshot: WidgetVehicleSnapshot): Vehicle {
+    val registration = snapshot.registrationId.ifBlank { snapshot.vehicleId }
+    return Vehicle(
+        vin = snapshot.vehicleVin,
+        vehicleIdentifier = snapshot.vehicleId,
+        enrollmentId = snapshot.vehicleId,
+        regId = registration,
+        generation = snapshot.generation.ifBlank { "3" },
+        nickname = snapshot.vehicleName.takeIf { it.isNotBlank() && it != "BlueDeck" }.orEmpty(),
+        brandIndicator = snapshot.brandIndicator.ifBlank { "H" },
+        modelCode = snapshot.modelCode
+    )
+}

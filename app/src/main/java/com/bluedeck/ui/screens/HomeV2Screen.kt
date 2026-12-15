@@ -80,7 +80,7 @@ private data class HomeConfirm(
 /**
  * Home v2: the car is the hero, state sits on it, the common actions are one tap, and every
  * destination is a row with live state in its subtitle. It refreshes from Hyundai's cached copy
- * once a minute (no car wake-up); "Refresh from car" in the menu forces a live pull on demand.
+ * once a minute (no car wake-up); "Ask the car" in the menu (confirmed) forces a live pull.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -261,7 +261,13 @@ fun HomeV2Screen(
                         multipleVehicles = vehicles.size > 1,
                         age = age,
                         ageVerb = freshness.verb,
-                        onRefreshLive = { vehicleViewModel.refreshStatus(forceFromServer = true) },
+                        onRefreshLive = {
+                            confirm(
+                                "Ask the car?",
+                                "This wakes the car to get its state right now and uses a little of the 12V battery. BlueDeck already checks Hyundai's copy in the background, so only do this when you need it.",
+                                "Ask the car"
+                            ) { vehicleViewModel.refreshStatus(forceFromServer = true) }
+                        },
                         onSwitchVehicle = { showPicker = true },
                         onPaint = { showPaint = true },
                         hasCustomImage = !customImageUri.isNullOrBlank(),
@@ -566,7 +572,7 @@ private fun HomeHeader(
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { onMenuOpen(false) }) {
                 DropdownMenuItem(
-                    text = { Text("Refresh from car") },
+                    text = { Text("Ask the car") },
                     leadingIcon = { Icon(Icons.Filled.Refresh, null) },
                     onClick = { onMenuOpen(false); onRefreshLive() }
                 )

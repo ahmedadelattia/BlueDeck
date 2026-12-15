@@ -290,21 +290,59 @@ class VehicleViewModel @Inject constructor(
     // ─── Status refresh ────────────────────────────────────────────────────────
     fun refreshSessionSnapshotOnAppOpen() {
         viewModelScope.launch {
-            // Re-validate the persisted session and pull live status (battery, locks) on every app open.
-            // Vehicle details come from the per-VIN cache; only status is fetched from the car.
+            // Re-validate the persisted session and read Hyundai's cached status on app open. This never
+            // wakes the car (that is what drains the 12V); "Ask the car" is an explicit, confirmed action.
             loadVehicles()
             delay(750)
             _selectedVehicle.value?.let { selected ->
-                refreshStatusInternal(vehicle = selected, forceFromServer = true, showLoading = false)
+                refreshStatusInternal(vehicle = selected, forceFromServer = false, showLoading = false)
             }
         }
     }
 
-    fun refreshStatus(forceFromServer: Boolean = true) {
+    /** Cached by default: Hyundai's copy, no car wake-up. Pass true only for an explicit "ask the car". */
+    fun refreshStatus(forceFromServer: Boolean = false) {
         val vehicle = _selectedVehicle.value ?: return
         viewModelScope.launch {
             refreshStatusInternal(vehicle = vehicle, forceFromServer = forceFromServer, showLoading = true)
         }
+    }
+
+    /** The last status exactly as Hyundai returned it, before any optimistic climate overlay. */
+    @Volatile private var lastRawStatus: VehicleStatusData? = null
+
+    private class PollOutcome(val confirmed: Boolean, val lastData: VehicleStatusData?, val lastError: String?)
+
+    /**
+     * After a command, read Hyundai's cached copy on a backing-off schedule until [done] accepts it. The
+     * command itself wakes the car and the car reports to Hyundai on its own, so cached reads are enough.
+     * One live pull is made at about 60 s, only if the cached copy still hasn't caught up.
+     * [extended] keeps checking every 10 s up to 10 minutes in total.
+     */
+    private suspend fun pollUntil(
+        vehicle: Vehicle,
+        extended: Boolean,
+        onTick: (elapsedMs: Long) -> Unit,
+        done: (VehicleStatusData) -> Boolean
+    ): PollOutcome {
+        val waits = listOf(0L, 2_000L, 3_000L, 5_000L, 8_000L, 12_000L, 15_000L, 15_000L) +
+            if (extended) List(54) { 10_000L } else emptyList()
+        var elapsed = 0L
+        var data: VehicleStatusData? = null
+        var error: String? = null
+        var ok = false
+        for ((index, wait) in waits.withIndex()) {
+            if (wait > 0) delay(wait)
+            elapsed += wait
+            onTick(elapsed)
+            when (val r = refreshStatusInternal(vehicle, forceFromServer = index == 7, showLoading = false)) {
+                is Result.Success -> { error = null; data = lastRawStatus ?: r.data; ok = done(data) }
+                is Result.Error -> error = r.message
+                else -> Unit
+            }
+            if (ok) break
+        }
+        return PollOutcome(ok, data, error)
     }
 
     private suspend fun refreshStatusInternal(
@@ -325,8 +363,12 @@ class VehicleViewModel @Inject constructor(
                 brandIndicator = vehicle.brandIndicator
             )) {
                 is Result.Success -> {
+                    lastRawStatus = result.data
                     val status = retainOptimisticClimateIfNeeded(result.data)
                     _vehicleStatus.value = status
+                    status.reportedAtMillis?.let { preferencesManager.recordCarReport(it) }
+                    com.bluedeck.data.poll.UnlockWatch.onStatus(appContext, preferencesManager, status)
+                        ?.let { com.bluedeck.data.poll.StatusPollWorker.checkIn(appContext, it) }
                     cacheStatusForWidget(vehicle, status, "Updated from BlueDeck")
                     repository.mergeSeatConfigurations(vehicle).let { merged ->
                         if (merged.seatConfigurations != vehicle.seatConfigurations) {
@@ -349,22 +391,25 @@ class VehicleViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Asks the car for its position. Hyundai's dedicated find-my-car call returns HTTP 400 for newer cars, but the
+     * status payload carries the car's position too, so a live status pull (which wakes the car, so the screen
+     * confirms it first) refreshes both.
+     */
     fun refreshLocation() {
         val vehicle = _selectedVehicle.value ?: return
         if (_isLocationLoading.value) return
         viewModelScope.launch {
             _isLocationLoading.value = true
             _locationError.value = null
-            when (val result = repository.getVehicleLocation(
-                vin = vehicle.vin,
-                registrationId = vehicle.regId,
-                generation = vehicle.generation,
-                brandIndicator = vehicle.brandIndicator
-            )) {
+            when (val result = refreshStatusInternal(vehicle, forceFromServer = true, showLoading = false)) {
                 is Result.Success -> {
-                    val current = _vehicleStatus.value ?: VehicleStatusData()
-                    _vehicleStatus.value = current.copy(location = result.data)
-                    _lastLocationFetch.value = System.currentTimeMillis()
+                    val coord = result.data.location?.coord
+                    if (coord != null && !(coord.lat == 0.0 && coord.lon == 0.0)) {
+                        _lastLocationFetch.value = System.currentTimeMillis()
+                    } else {
+                        _locationError.value = "The car's status came back without a position"
+                    }
                 }
                 is Result.Error -> _locationError.value = result.message
                 else -> Unit
@@ -379,7 +424,8 @@ class VehicleViewModel @Inject constructor(
         loadingMsg = "Sending lock request…",
         successMsg = "Doors locked",
         // Accepted by Hyundai is not the same as done. Ask the car until its own status says locked.
-        verify = { it.doorsLocked }
+        verify = { it.doorsLocked },
+        extendedPoll = true
     ) {
         val vehicle = _selectedVehicle.value ?: return@sendCommand Result.Error("No vehicle selected")
         repository.lockDoors(
@@ -394,7 +440,8 @@ class VehicleViewModel @Inject constructor(
         title = "Unlock doors",
         loadingMsg = "Sending unlock request…",
         successMsg = "Doors unlocked",
-        verify = { !it.doorsLocked }
+        verify = { !it.doorsLocked },
+        extendedPoll = true
     ) {
         val vehicle = _selectedVehicle.value ?: return@sendCommand Result.Error("No vehicle selected")
         repository.unlockDoors(
@@ -518,7 +565,7 @@ class VehicleViewModel @Inject constructor(
             title = title,
             loadingMsg = loading,
             successMsg = success,
-            forceRefreshAfterCommand = true,
+            settled = { it.airCtrlOn || it.engineStatus },
             onAccepted = { applyOptimisticClimateStarted(requestedSettings) },
             mergeRefreshedStatus = { refreshed ->
                 if (refreshed.airCtrlOn || refreshed.engineStatus) refreshed else optimisticClimateStartedStatus(refreshed, requestedSettings)
@@ -554,7 +601,7 @@ class VehicleViewModel @Inject constructor(
             title = title,
             loadingMsg = loading,
             successMsg = success,
-            forceRefreshAfterCommand = true,
+            settled = { !it.airCtrlOn && !it.engineStatus },
             onAccepted = { applyOptimisticClimateStopped() },
             mergeRefreshedStatus = { refreshed -> if (refreshed.airCtrlOn || refreshed.engineStatus) optimisticClimateStoppedStatus(refreshed) else refreshed }
         ) {
@@ -614,7 +661,7 @@ class VehicleViewModel @Inject constructor(
             loadingMsg = "Sending climate start…",
             successMsg = "Climate on",
             historyDetail = "Cabin ${formatClimateHistoryTemp(tempF)} · ${durationMinutes} min${if (defrost) " · defrost" else ""}${if (heatedSteering) " · heated wheel" else ""}",
-            forceRefreshAfterCommand = true,
+            settled = { it.airCtrlOn },
             onAccepted = {
                 applyOptimisticClimateStarted(
                     RemoteStartSettings(
@@ -679,7 +726,7 @@ class VehicleViewModel @Inject constructor(
         title = "Stop climate",
         loadingMsg = "Sending climate stop…",
         successMsg = "Climate off",
-        forceRefreshAfterCommand = true,
+        settled = { !it.airCtrlOn },
         onAccepted = { applyOptimisticClimateStopped() },
         mergeRefreshedStatus = { refreshed -> if (refreshed.airCtrlOn) optimisticClimateStoppedStatus(refreshed) else refreshed }
     ) {
@@ -697,7 +744,8 @@ class VehicleViewModel @Inject constructor(
     fun startCharging() = sendCommand(
         title = "Start charging",
         loadingMsg = "Sending charge start…",
-        successMsg = "Charging started"
+        successMsg = "Charging started",
+        settled = { it.evStatus?.batteryCharge == true }
     ) {
         val vehicle = _selectedVehicle.value ?: return@sendCommand Result.Error("No vehicle selected")
         repository.startCharging(
@@ -712,7 +760,8 @@ class VehicleViewModel @Inject constructor(
     fun stopCharging() = sendCommand(
         title = "Stop charging",
         loadingMsg = "Sending charge stop…",
-        successMsg = "Charging stopped"
+        successMsg = "Charging stopped",
+        settled = { it.evStatus?.batteryCharge != true }
     ) {
         val vehicle = _selectedVehicle.value ?: return@sendCommand Result.Error("No vehicle selected")
         repository.stopCharging(
@@ -729,7 +778,7 @@ class VehicleViewModel @Inject constructor(
         loadingMsg = "Sending charge targets…",
         successMsg = "Charge targets set",
         historyDetail = "AC $acTarget% · DC $dcTarget%",
-        forceRefreshAfterCommand = true
+        settled = { st -> st.evStatus?.let { it.acChargeTarget == acTarget && it.dcChargeTarget == dcTarget } == true }
     ) {
         val vehicle = _selectedVehicle.value ?: return@sendCommand Result.Error("No vehicle selected")
         repository.setChargeTarget(
@@ -784,8 +833,17 @@ class VehicleViewModel @Inject constructor(
                         message = "Schedule request accepted",
                         detail = "Refreshing vehicle status to verify the change…"
                     )
-                    delay(1200)
-                    when (val refreshResult = refreshStatusInternal(vehicle, forceFromServer = true, showLoading = false)) {
+                    // Cached reads until the schedule shows up, with one live pull at about a minute if it doesn't.
+                    val outcome = pollUntil(vehicle, false, { elapsed ->
+                        _commandState.value = CommandState(
+                            status = CommandStatus.REFRESHING,
+                            message = "Schedule request accepted",
+                            detail = "Checking that the change took, ${elapsed / 1000} s"
+                        )
+                    }) { verifyChargingScheduleApplied(it, serviceBrand, chargeStartTime, chargeEndTime, offPeakStartTime, offPeakEndTime, offPeakOnly) == null }
+                    val polled: Result<VehicleStatusData> =
+                        outcome.lastData?.let { Result.Success(it) } ?: Result.Error(outcome.lastError ?: "No response")
+                    when (val refreshResult = polled) {
                         is Result.Success -> {
                             val verification = verifyChargingScheduleApplied(
                                 refreshResult.data,
@@ -978,13 +1036,20 @@ class VehicleViewModel @Inject constructor(
     }
 
     fun requestSurroundView() {
-        val vin = _selectedVehicle.value?.vin ?: return
+        val vehicle = _selectedVehicle.value ?: return
         viewModelScope.launch {
-            _commandState.value = CommandState(CommandStatus.LOADING, "Requesting surround view…")
-            when (val result = repository.getSurroundViewSnapshot(vin)) {
+            _commandState.value = CommandState(CommandStatus.LOADING, "Asking the car for its cameras…")
+            val result = repository.getSurroundViewSnapshot(
+                vin = vehicle.vin,
+                registrationId = vehicle.regId,
+                generation = vehicle.generation,
+                brandIndicator = vehicle.brandIndicator,
+                onProgress = { _commandState.value = CommandState(CommandStatus.LOADING, it) }
+            )
+            when (result) {
                 is Result.Success -> {
                     _surroundViewSnapshot.value = result.data
-                    _commandState.value = CommandState(CommandStatus.SUCCESS, "Surround view updated")
+                    _commandState.value = CommandState(CommandStatus.SUCCESS, "Camera images received")
                     addCommandHistory("Surround view", "Snapshot updated", true)
                 }
                 is Result.Error -> {
@@ -1124,6 +1189,8 @@ class VehicleViewModel @Inject constructor(
         onAccepted: (() -> Unit)? = null,
         mergeRefreshedStatus: ((VehicleStatusData) -> VehicleStatusData)? = null,
         verify: ((VehicleStatusData) -> Boolean)? = null,
+        extendedPoll: Boolean = false,
+        settled: ((VehicleStatusData) -> Boolean)? = null,
         action: suspend () -> Result<Unit>
     ) {
         withServicePin(title) {
@@ -1146,37 +1213,17 @@ class VehicleViewModel @Inject constructor(
                             _commandState.value = CommandState(
                                 status = CommandStatus.ACCEPTED,
                                 message = acceptedLabel,
-                                detail = "$title request was accepted by $serviceBrand. Waiting for vehicle status…"
+                                detail = "$title request was accepted by $serviceBrand."
                             )
                             if (verify == null) addCommandHistory(title, historyDetail.ifBlank { acceptedLabel }, true)
                             delay(900)
 
                             val selected = _selectedVehicle.value
                             if (selected != null && verify != null) {
-                                // Poll for about a minute, backing off. The car reports its new state to Hyundai's
-                                // server by itself, so cached reads are enough and cost the car nothing. Only the
-                                // check at about a minute forces one live pull.
-                                var confirmed = false
-                                var lastError: String? = null
-                                // After the first minute keep going every 10 s (cached reads only) up to 10 minutes in total.
-                                val waits = listOf(0L, 2_000L, 3_000L, 5_000L, 8_000L, 12_000L, 15_000L, 15_000L) + List(54) { 10_000L }
-                                var elapsed = 0L
-                                for ((index, wait) in waits.withIndex()) {
-                                    if (wait > 0) delay(wait)
-                                    elapsed += wait
-                                    val forcedFinal = index == 7
-                                    _commandState.value = CommandState(
-                                        status = CommandStatus.REFRESHING,
-                                        message = "Waiting for the car to confirm…",
-                                        detail = if (elapsed <= 60_000L) "Checking, ${elapsed / 1000} s" else "Still waiting, ${elapsed / 60_000L} min. The car may be asleep or out of signal"
-                                    )
-                                    when (val r = refreshStatusInternal(selected, forceFromServer = forcedFinal, showLoading = false)) {
-                                        is Result.Success -> { lastError = null; confirmed = verify(r.data) }
-                                        is Result.Error -> lastError = r.message
-                                        else -> Unit
-                                    }
-                                    if (confirmed) break
-                                }
+                                // Confirmation arrives as a notification; the banner just says the request was sent.
+                                val outcome = pollUntil(selected, extendedPoll, { }) { verify(it) }
+                                val confirmed = outcome.confirmed
+                                val lastError = outcome.lastError
                                 if (confirmed) {
                                     addCommandHistory(title, "Confirmed by the vehicle", true)
                                     _commandState.value = CommandState(CommandStatus.SUCCESS, successMsg, "Confirmed by the vehicle")
@@ -1190,6 +1237,34 @@ class VehicleViewModel @Inject constructor(
                                         detail = "$acceptedLabel, but the car hasn't confirmed it. $why. Check again in a moment."
                                     )
                                     CommandNotifications.notifyResult(appContext, "$title not confirmed", "$acceptedLabel, but the car hasn't confirmed it. $why.")
+                                }
+                            } else if (selected != null && settled != null) {
+                                // Same cached polling, but the optimistic state already on screen stays until the car agrees.
+                                val outcome = pollUntil(selected, false, { elapsed ->
+                                    _commandState.value = CommandState(
+                                        status = CommandStatus.REFRESHING,
+                                        message = "Waiting for vehicle update…",
+                                        detail = "Checking Hyundai's copy, ${elapsed / 1000} s"
+                                    )
+                                }) { settled(it) }
+                                val data = outcome.lastData
+                                if (data == null) {
+                                    _commandState.value = CommandState(
+                                        status = CommandStatus.SUCCESS,
+                                        message = successMsg,
+                                        detail = "Command was accepted, but status refresh failed: ${outcome.lastError ?: "no response"}"
+                                    )
+                                } else {
+                                    val mergedStatus = mergeRefreshedStatus?.invoke(data)
+                                    if (mergedStatus != null && mergedStatus != data) {
+                                        _vehicleStatus.value = mergedStatus
+                                        cacheStatusForWidget(selected, mergedStatus, "Command accepted; awaiting vehicle-confirmed status")
+                                    }
+                                    _commandState.value = CommandState(
+                                        status = CommandStatus.SUCCESS,
+                                        message = successMsg,
+                                        detail = if (outcome.confirmed) "Status refreshed" else "Command accepted; vehicle status may take another refresh to confirm"
+                                    )
                                 }
                             } else if (selected != null) {
                                 _commandState.value = CommandState(
