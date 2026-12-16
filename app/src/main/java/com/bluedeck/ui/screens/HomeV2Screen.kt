@@ -289,6 +289,28 @@ fun HomeV2Screen(
                     )
                 }
                 item {
+                    // The car turns toward whatever is open; this says what it is.
+                    val msg = if (plugged) null else status?.let { openCarMessage(it) }
+                    Column(Modifier.fillMaxWidth()) { AnimatedVisibility(visible = msg != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                        var shown by remember { mutableStateOf(msg) }
+                        if (msg != null) shown = msg
+                        shown?.let { (icon, text) ->
+                            Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
+                                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                                    Row(
+                                        Modifier.height(36.dp).padding(horizontal = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                }
+                            }
+                        }
+                    } }
+                }
+                item {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)

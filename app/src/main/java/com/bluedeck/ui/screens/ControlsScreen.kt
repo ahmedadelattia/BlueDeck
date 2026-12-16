@@ -59,6 +59,7 @@ fun ControlsScreen(
     val isLoading by vehicleViewModel.isStatusLoading.collectAsStateWithLifecycle()
     val lastRefresh by vehicleViewModel.lastStatusRefresh.collectAsStateWithLifecycle(initialValue = 0L)
     val temperatureUnit by vehicleViewModel.temperatureUnit.collectAsStateWithLifecycle()
+    val demoMode by vehicleViewModel.demoMode.collectAsStateWithLifecycle(initialValue = false)
     val isEV = vehicle?.isEV == true
     val caps = vehicle?.resolveCapabilities()
     val name = vehicle?.displayName ?: "this vehicle"
@@ -264,6 +265,29 @@ fun ControlsScreen(
                 ToggleControlRow("Defrost", Icons.Filled.AcUnit, defrost) { defrost = it }
                 if (caps?.showHeatedSteering != false) {
                     ToggleControlRow("Heated steering wheel", SteeringWheelIcon, heatedSteering) { heatedSteering = it }
+                }
+                if (demoMode) {
+                    // Demo only: open things on the virtual car to see the Home screen react.
+                    val dd = status?.doorOpenStatus
+                    val driverOpen = dd?.frontLeft == 1 || dd?.backLeft == 1
+                    val passOpen = dd?.frontRight == 1 || dd?.backRight == 1
+                    val trunkOpen = status?.trunkOpenStatus == true
+                    Spacer(Modifier.height(32.dp))
+                    Text(
+                        "Demo",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    CommandRow(Icons.Filled.DoorFront, "Driver doors", if (driverOpen) "Open" else "Closed", if (driverOpen) "Close" else "Open") {
+                        vehicleViewModel.demoSetOpenings(driver = !driverOpen)
+                    }
+                    CommandRow(Icons.Filled.DoorFront, "Passenger doors", if (passOpen) "Open" else "Closed", if (passOpen) "Close" else "Open") {
+                        vehicleViewModel.demoSetOpenings(passenger = !passOpen)
+                    }
+                    CommandRow(Icons.Filled.Inventory2, "Trunk", if (trunkOpen) "Open" else "Closed", if (trunkOpen) "Close" else "Open") {
+                        vehicleViewModel.demoSetOpenings(trunk = !trunkOpen)
+                    }
                 }
                 Spacer(Modifier.height(32.dp))
             }

@@ -713,6 +713,40 @@ private fun formatHyundaiDate(raw: String): String {
  * Locks and openings that need a look: unlocked doors, open doors, trunk, hood and windows. Status and
  * Controls both read this, so the two screens always say the same thing about the same car.
  */
+/**
+ * The one line Home shows under the car: what is open (doors, trunk, hood), or that the car is unlocked.
+ * Null when everything is shut and locked. Open panels come before "unlocked" since they say more.
+ */
+internal fun openCarMessage(s: VehicleStatusData): Pair<ImageVector, String>? {
+    val d = s.doorOpenStatus
+    val driver = (d?.frontLeft == 1) to (d?.backLeft == 1)
+    val pass = (d?.frontRight == 1) to (d?.backRight == 1)
+    val driverAny = driver.first || driver.second
+    val passAny = pass.first || pass.second
+    val items = buildList {
+        if (driverAny && passAny) add("Doors") else {
+            if (driverAny) add(if (driver.first && driver.second) "Driver-side doors" else if (driver.first) "Driver door" else "Rear driver door")
+            if (passAny) add(if (pass.first && pass.second) "Passenger-side doors" else if (pass.first) "Passenger door" else "Rear passenger door")
+        }
+        if (s.trunkOpenStatus) add("Trunk")
+        if (s.hoodOpenStatus) add("Hood")
+    }
+    val icon = when {
+        driverAny || passAny -> Icons.Filled.DoorFront
+        s.trunkOpenStatus -> Icons.Filled.Inventory2
+        s.hoodOpenStatus -> Icons.Filled.DirectionsCar
+        else -> Icons.Filled.LockOpen
+    }
+    return when {
+        items.size == 1 -> icon to "${items[0]} open"
+        items.size == 2 -> icon to "${items[0]} and ${items[1].lowercase()} open"
+        items.size >= 3 -> icon to "${items.size} things open"
+        s.windowOpenStatus?.anyOpen == true -> Icons.Filled.Window to "A window is open"
+        !s.doorsLocked -> Icons.Filled.LockOpen to "Car is unlocked"
+        else -> null
+    }
+}
+
 internal fun openingsAttention(s: VehicleStatusData): List<Pair<ImageVector, String>> = buildList {
     if (!s.doorsLocked) add(Icons.Filled.LockOpen to "Doors unlocked")
     s.doorOpenStatus?.let { d ->

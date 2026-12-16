@@ -758,6 +758,15 @@ class VehicleViewModel @Inject constructor(
         }
     }
 
+    /** Demo mode only: open or close the driver doors, passenger doors or trunk, then show the new state. */
+    fun demoSetOpenings(driver: Boolean? = null, passenger: Boolean? = null, trunk: Boolean? = null) {
+        val vehicle = _selectedVehicle.value ?: return
+        viewModelScope.launch {
+            repository.demoSetOpenings(vehicle.vin, driver, passenger, trunk)
+            refreshStatusInternal(vehicle = vehicle, forceFromServer = false, showLoading = false)
+        }
+    }
+
     fun startCharging() = sendCommand(
         title = "Start charging",
         loadingMsg = "Sending charge start…",

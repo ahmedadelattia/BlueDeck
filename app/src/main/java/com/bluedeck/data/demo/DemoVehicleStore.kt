@@ -199,6 +199,19 @@ class DemoVehicleStore @Inject constructor() {
         )
     }
 
+    /** Demo only: open or close the driver-side doors, the passenger-side doors or the trunk (null leaves one as it is). */
+    suspend fun setOpenings(vin: String, driver: Boolean? = null, passenger: Boolean? = null, trunk: Boolean? = null) = mutate(vin) { status ->
+        val d = status.doorOpenStatus ?: com.bluedeck.data.models.DoorOpenStatus()
+        fun v(open: Boolean?, now: Int) = if (open == null) now else if (open) 1 else 0
+        status.copy(
+            doorOpenStatus = d.copy(
+                frontLeft = v(driver, d.frontLeft), backLeft = v(driver, d.backLeft),
+                frontRight = v(passenger, d.frontRight), backRight = v(passenger, d.backRight)
+            ),
+            trunkOpenStatus = trunk ?: status.trunkOpenStatus
+        )
+    }
+
     suspend fun setChargeTargets(vin: String, acTarget: Int, dcTarget: Int) = mutate(vin) { status ->
         val ev = status.evStatus ?: return@mutate status
         val reserv = ev.reservChargeInfos ?: ReservChargeInfos()

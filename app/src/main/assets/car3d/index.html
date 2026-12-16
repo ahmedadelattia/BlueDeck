@@ -83,10 +83,20 @@ const VIEWS={hero:{az:52,el:12,fov:30,t:[0,0.72,0.1]},charge:{az:-32,el:13,fov:3
      // plugged in: the hero turns to the port side
   top:{az:180,el:89.5,fov:12,t:[0,0.6,0.2]}};   // narrow lens up top: nearly flat, like the photo
 window.VIEWS_=null;let view='hero', camTw=null;
+// what is open decides where the hero camera looks: driver side by default, the passenger side, the tail,
+// or (both sides open) raised and head-on so all four doors show
+function openPose(){const d=st.doors,L=d.FL||d.RL,R=d.FR||d.RR,T=st.trunk;
+  if(L&&R)return {az:0,el:34,big:1,k:'b'};
+  if(R)return {az:T?-112:-52,k:T?'rt':'r'};
+  if(L)return {az:T?112:52,k:T?'lt':'l'};
+  if(T)return {az:120,k:'t'};
+  return {k:''};}
+function VP(v){if(v==='hero')return st.plugged?VIEWS.charge:{...VIEWS.hero,...openPose()};return VIEWS[v];}
 function band(){if(EMBED){const h=bt().h;return {h,t:0,b:0,f:h};}const h=stage.clientHeight,t=document.querySelector('header').offsetHeight,b=document.querySelector('footer').offsetHeight;return {h,t,b,f:Math.max(120,h-t-b)};}
 function fitDist(v){const fv=VIEWS[v].fov,a=bt().w/bt().h,{h,f}=band(),tv=Math.tan(D(fv)/2)*f/h,th=Math.tan(D(fv)/2)*a;
   if(v==='top'||v==='map')return Math.max(2.75/tv,1.45/th);
   if(v==="charge")return Math.max(7.8,4.5/th,1.7/tv);
+  if(v==='hero'&&!st.plugged&&openPose().big)return Math.max(6.4,3.7/th,2.3/tv);
   return EMBED?Math.max(5.5,3.0/th,1.3/tv):Math.max(8,2.75/th,1.3/tv);}
 function setOff(x,y){offX=x;offY=y;const W=stage.clientWidth,H=stage.clientHeight;
   if(!RECTF){cam.aspect=W/H;cam.setViewOffset(W,H,x,y,W,H);}
@@ -108,8 +118,8 @@ function topFrame(){const B=bt(),W=B.w,H=B.h,P=VIEWS.top,fv=P.fov;
   const res={d,t:tgt,off:[c[0]-cx,c[1]-cy]};
   cam.position.copy(save.p);cam.fov=save.f;ctl.target.copy(save.t);cam.aspect=save.a;setOff(save.ox,save.oy);cam.lookAt(save.t);
   return res;}
-function pose(v){if(v==='hero'&&st.plugged)v='charge';if((v==='top'||v==='map')&&FRAME){const r=topFrame();return {d:r.d,t:r.t,off:r.off};}
-  return {d:fitDist(v),t:new THREE.Vector3(...VIEWS[v].t),off:bandOff()};}
+function pose(v){if(v==='hero'&&st.plugged)v='charge';const P_=VP(v);if((v==='top'||v==='map')&&FRAME){const r=topFrame();return {d:r.d,t:r.t,off:r.off};}
+  return {d:fitDist(v),t:new THREE.Vector3(...P_.t),off:bandOff()};}
 function sph(){const off=cam.position.clone().sub(ctl.target),d=off.length();
   return {az:Math.atan2(off.x,off.z),el:Math.asin(off.y/d),d,t:ctl.target.clone()};}
 function place(az,el,d,t){ctl.target.copy(t);cam.position.set(t.x+d*Math.cos(el)*Math.sin(az),t.y+d*Math.sin(el),t.z+d*Math.cos(el)*Math.cos(az));cam.lookAt(t);
@@ -117,15 +127,15 @@ function place(az,el,d,t){ctl.target.copy(t);cam.position.set(t.x+d*Math.cos(el)
   const n=Math.max(0.05,d-6),f=d+8;if(cam.near!==n||cam.far!==f){cam.near=n;cam.far=f;cam.updateProjectionMatrix();}}
 function setView(v,anim=true){if(EMBED&&anim&&!RECTF){requestAnimationFrame(()=>requestAnimationFrame(()=>setViewNow(v,true)));return;}setViewNow(v,anim);}
 function setViewNow(v,anim=true){const prev=view;
-  if(EMBED&&!RECTF&&anim&&!camTw&&prev){const P0=VIEWS[prev==='hero'&&st.plugged?'charge':prev],p0=pose(prev);cam.fov=P0.fov;cam.updateProjectionMatrix();setOff(...p0.off);place(D(P0.az),D(P0.el),p0.d,p0.t);}
-  view=v;const P=VIEWS[v==='hero'&&st.plugged?'charge':v],ps=pose(v),to={az:D(P.az),el:D(P.el),d:ps.d,t:ps.t,off:ps.off};
+  if(EMBED&&!RECTF&&anim&&!camTw&&prev){const P0=VP(prev),p0=pose(prev);cam.fov=P0.fov;cam.updateProjectionMatrix();setOff(...p0.off);place(D(P0.az),D(P0.el),p0.d,p0.t);}
+  view=v;const P=VP(v),ps=pose(v),to={az:D(P.az),el:D(P.el),d:ps.d,t:ps.t,off:ps.off};
   vHero.setAttribute('aria-pressed',v==='hero');vTop.setAttribute('aria-pressed',v==='top');
   to.fov=P.fov;if(!anim||reduce){cam.fov=P.fov;setOff(...to.off);place(to.az,to.el,to.d,to.t);ctl.update();ask();return;}
   const fr=sph();fr.fov=cam.fov;fr.off=[offX,offY];orbited=false;let da=to.az-fr.az;da=((da+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;
   camTw={fr,to,da,bfr:{...BOX},t0:performance.now(),dur:window.TWDUR||1000};ctl.enabled=false;ask();}
 
 // ---------- car rig ----------
-const parts={},PORT={};let lastPlug=null;   // key -> {o, axis, ang, v, t, dur}
+const parts={},PORT={};let lastPlug=null,lastOpen=null;   // key -> {o, axis, ang, v, t, dur}
 const clip=new THREE.Plane(new THREE.Vector3(0,-1,0),3);let clipV=3;   // top-down view slices the roof off at the belt line
 const PAINT=[],HEAD=[],HEADM=[],TAIL=[],TGM=[],GLOW=[];let glowV=0,orbited=false,photoOn=false;let tgClip=true;let flashUntil=0;
 let st={unlocked:false,doors:{FL:0,FR:0,RL:0,RR:0},trunk:0,lights:0,plugged:0,charging:0,soc:0};
@@ -305,7 +315,7 @@ function chargerFrame(now,dt){
   CH.low.visible=!plugged;CH.cab.visible=vis&&plugged;CH.boot.visible=plugged;if(PORT.cabOld)PORT.cabOld.visible=false;
   const on=show&&plugged&&!!st.charging;
   CH.cab.material.emissiveIntensity=on?1.2+0.8*Math.sin(now/260):0;
-  if(on)CH.tex.offset.x-=dt*0.0006;
+  if(on)CH.tex.offset.x+=dt*0.0006;   // the light runs from the charger into the car
   return on||(a>0&&a<1)||was!==vis;}
 const ease=x=>x<.5?4*x*x*x:1-(-2*x+2)**3/2;
 function apply(){
@@ -313,6 +323,7 @@ function apply(){
   if(parts.trunk)parts.trunk.t=st.trunk;
   if(parts.port)parts.port.t=st.plugged?1:0;
   if(!!st.plugged!==lastPlug){const first=lastPlug===null;lastPlug=!!st.plugged;if(!first&&view==='hero'&&!camTw)setView('hero');else if(first&&view==='hero')setViewNow('hero',false);}
+  {const k=openPose().k;if(k!==lastOpen){const first=lastOpen===null;lastOpen=k;if(view==='hero'&&!st.plugged){if(first)setViewNow('hero',false);else setView('hero');}}}
   const open=Object.entries(st.doors).filter(([,v])=>v).map(([k])=>LABEL[k]);if(st.trunk)open.push('Trunk');
   document.getElementById('st').textContent=(st.unlocked?'Unlocked':'Locked')+' · '+(open.length?open.join(', ')+' open':'all closed');
   lock.textContent=st.unlocked?'Lock':'Unlock';lock.setAttribute('aria-pressed',st.unlocked);

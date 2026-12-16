@@ -3704,6 +3704,11 @@ class VehicleRepository @Inject constructor(
         if (preferencesManager.isDemoMode()) demoVehicleStore.setPlugged(vin, plugged)
     }
 
+    /** Demo mode only: open or close doors and the trunk on the virtual car. */
+    suspend fun demoSetOpenings(vin: String, driver: Boolean?, passenger: Boolean?, trunk: Boolean?) {
+        if (preferencesManager.isDemoMode()) demoVehicleStore.setOpenings(vin, driver, passenger, trunk)
+    }
+
     suspend fun startCharging(
         vin: String,
         registrationId: String = "",
