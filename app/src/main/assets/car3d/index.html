@@ -171,7 +171,7 @@ function rig(root){
     parts['d'+id]={o:dp,axis:new THREE.Vector3(0,1,0),ang:D((L?-1:1)*(id[0]==='F'?62:66)),v:0,t:0,dur:1000};
   }
   const tp=pivot(0,1.555,-1.02);for(const m of pick('tailgate'))tp.attach(m);
-  parts.trunk={o:tp,axis:new THREE.Vector3(1,0,0),ang:D(62),v:0,t:0,dur:1500};
+  parts.trunk={o:tp,axis:new THREE.Vector3(1,0,0),ang:D(24),v:0,t:0,dur:1500};
   // the hood stays shut (no use case); it is simply left in place
   // headlight glow: soft additive sprites over each lamp cluster
   {const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d'),gr=x.createRadialGradient(64,64,0,64,64,64);
