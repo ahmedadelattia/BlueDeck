@@ -174,11 +174,24 @@ fun TopDownCar(
             // the photo itself lives inside the 3D scene now; this copy only covers the moment before it loads
             val photoAlpha = if (Car3DHost.ready) 0f else 1f
             LaunchedEffect(photo) { Car3DHost.setPhoto(photo) }
-            Car3DView(
-                Car3DConfig(view = "top", frame = Car3DFrame(pad / fw, 0f, TOP_W / fw, 1f), photoMode = true, paint = paint),
-                status,
-                Modifier.fillMaxSize()
-            )
+            // Open doors and the trunk reach past the photo's footprint, so the car's drawing area is
+            // larger than the photo: margin on every side, with the photo's frame placed inside it.
+            val ex = w * 0.3f
+            val ey = h * 0.1f
+            val bw = (w + ex * 2).value
+            val bh = (h + ey * 2).value
+            Box(Modifier.fillMaxSize().wrapContentSize(Alignment.TopStart, unbounded = true)) {
+                Car3DView(
+                    Car3DConfig(
+                        view = "top",
+                        frame = Car3DFrame((ex + px(pad)).value / bw, ey.value / bh, px(TOP_W).value / bw, h.value / bh),
+                        photoMode = true,
+                        paint = paint
+                    ),
+                    status,
+                    Modifier.offset(-ex, -ey).size(w + ex * 2, h + ey * 2)
+                )
+            }
 
             Canvas(Modifier.fillMaxSize()) {
                 val s = size.width / fw

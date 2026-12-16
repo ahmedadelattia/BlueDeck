@@ -143,7 +143,7 @@ fun StatusScreen(
 
             // ── What needs attention, computed once from the same fields the groups show ──
             val attention = buildList {
-                openingsAttention(s).forEach { (icon, text) -> add(AttentionItem(icon, text)) }
+                openingsAttention(s, carShown = isIoniq5Render(selectedVehicle)).forEach { (icon, text) -> add(AttentionItem(icon, text)) }
                 s.tirePressureLamp?.let { t ->
                     if (t.frontLeft == 1) add(AttentionItem(Icons.Filled.TireRepair, "Front left tire pressure low", true))
                     if (t.frontRight == 1) add(AttentionItem(Icons.Filled.TireRepair, "Front right tire pressure low", true))
@@ -717,7 +717,15 @@ private fun formatHyundaiDate(raw: String): String {
  * The one line Home shows under the car: what is open (doors, trunk, hood), or that the car is unlocked.
  * Null when everything is shut and locked. Open panels come before "unlocked" since they say more.
  */
-internal fun openCarMessage(s: VehicleStatusData): Pair<ImageVector, String>? {
+internal fun openCarMessage(s: VehicleStatusData, carShown: Boolean = false): Pair<ImageVector, String>? {
+    if (carShown) {
+        // the car itself shows doors, trunk and the unlocked padlock; only what it cannot show is said
+        return when {
+            s.hoodOpenStatus -> Icons.Filled.DirectionsCar to "Hood open"
+            s.windowOpenStatus?.anyOpen == true -> Icons.Filled.Window to "A window is open"
+            else -> null
+        }
+    }
     val d = s.doorOpenStatus
     val driver = (d?.frontLeft == 1) to (d?.backLeft == 1)
     val pass = (d?.frontRight == 1) to (d?.backRight == 1)
@@ -747,15 +755,16 @@ internal fun openCarMessage(s: VehicleStatusData): Pair<ImageVector, String>? {
     }
 }
 
-internal fun openingsAttention(s: VehicleStatusData): List<Pair<ImageVector, String>> = buildList {
-    if (!s.doorsLocked) add(Icons.Filled.LockOpen to "Doors unlocked")
-    s.doorOpenStatus?.let { d ->
+internal fun openingsAttention(s: VehicleStatusData, carShown: Boolean = false): List<Pair<ImageVector, String>> = buildList {
+    // With the 3D car on screen, the unlocked padlock, open doors and open trunk are drawn on it, so they are not repeated in words.
+    if (!s.doorsLocked && !carShown) add(Icons.Filled.LockOpen to "Doors unlocked")
+    s.doorOpenStatus?.takeIf { !carShown }?.let { d ->
         if (d.frontLeft == 1) add(Icons.Filled.DoorFront to "Front left door open")
         if (d.frontRight == 1) add(Icons.Filled.DoorFront to "Front right door open")
         if (d.backLeft == 1) add(Icons.Filled.DoorBack to "Rear left door open")
         if (d.backRight == 1) add(Icons.Filled.DoorBack to "Rear right door open")
     }
-    if (s.trunkOpenStatus) add(Icons.Filled.Inventory2 to "Trunk open")
+    if (s.trunkOpenStatus && !carShown) add(Icons.Filled.Inventory2 to "Trunk open")
     if (s.hoodOpenStatus) add(Icons.Filled.DirectionsCar to "Hood open")
     if (s.windowOpenStatus?.anyOpen == true) add(Icons.Filled.Window to "A window is open")
 }

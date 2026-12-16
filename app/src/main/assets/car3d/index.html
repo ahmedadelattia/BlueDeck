@@ -11,6 +11,8 @@
 html,body{height:100%}
 body{margin:0;background:radial-gradient(120% 70% at 50% 62%,#24272c 0%,var(--bg) 62%);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
 #stage{position:fixed;inset:0}
+#lk{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:#1F2023;display:grid;place-items:center;opacity:0;transition:opacity .3s;pointer-events:none}
+#lk svg{width:18px;height:18px;fill:#F2F3F5}
 canvas{display:block;width:100%;height:100%;touch-action:none;transition:opacity .3s ease-out}
 #photo{position:absolute;left:0;top:0;opacity:0;transition:opacity .45s;pointer-events:none;max-width:none}
 header{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 18px;pointer-events:none}
@@ -321,7 +323,7 @@ const ease=x=>x<.5?4*x*x*x:1-(-2*x+2)**3/2;
 function apply(){
   parts.hFL&&['FL','FR','RL','RR'].forEach(id=>{parts['h'+id].t=st.unlocked?1:0;parts['d'+id].t=st.doors[id];});
   if(parts.trunk)parts.trunk.t=st.trunk;
-  if(parts.port)parts.port.t=st.plugged?1:0;
+  if(parts.port)parts.port.t=st.plugged?1:0;lockBadge();
   if(!!st.plugged!==lastPlug){const first=lastPlug===null;lastPlug=!!st.plugged;if(!first&&view==='hero'&&!camTw)setView('hero');else if(first&&view==='hero')setViewNow('hero',false);}
   {const k=openPose().k;if(k!==lastOpen){const first=lastOpen===null;lastOpen=k;if(view==='hero'&&!st.plugged){if(first)setViewNow('hero',false);else setView('hero');}}}
   const open=Object.entries(st.doors).filter(([,v])=>v).map(([k])=>LABEL[k]);if(st.trunk)open.push('Trunk');
@@ -375,14 +377,21 @@ function size(){const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
   else{const ps=pose(view);camTw.to.d=ps.d;camTw.to.t=ps.t;camTw.to.off=ps.off;}if(photoOn&&!EMBED)placePhoto();ask();}
 new ResizeObserver(size).observe(stage);
 let last=performance.now();
-function frame(now){
+// open padlock above the car while it is unlocked (embedded page only; the app draws no text for it)
+let LK=null;
+function lockBadge(){if(!EMBED||!RECTF)return;
+  if(!LK){LK=document.createElement('div');LK.id='lk';LK.innerHTML='<svg viewBox="0 0 24 24"><path d="M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm6-9h-1V6c0-2.76-2.24-5-5-5-2.28 0-4.27 1.54-4.84 3.75-.14.54.18 1.08.72 1.22.53.14 1.08-.18 1.22-.72C9.44 3.93 10.62 3 12 3c1.65 0 3 1.35 3 3v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm0 12H6V10h12v10z"/></svg>';stage.appendChild(LK);}
+  LK.style.left=(BOX.x+BOX.w/2)+'px';LK.style.top=(BOX.y+(view==='top'?22:20))+'px';
+  LK.style.opacity=(st.unlocked&&view!=='map'&&view!=='charge'&&!(view==='hero'&&st.plugged))?1:0;}
+function frame(now){lockBadge();
   const dt=now-last;last=now;let moving=false;
   for(const p of Object.values(parts)){
     if(p.v!==p.t){const step=reduce?1:dt/p.dur;p.v=p.t>p.v?Math.min(p.t,p.v+step):Math.max(p.t,p.v-step);moving=true;}
     p.o.quaternion.setFromAxisAngle(p.axis,p.ang*ease(p.v));
   }
   {const want=!(parts.trunk&&parts.trunk.v>0.02);if(want!==tgClip){tgClip=want;for(const m of TGM){m.clippingPlanes=want?[clip]:[];m.needsUpdate=true;}}}
-  const cT=view==='top'?1.2:3;if(clipV!==cT){const step=(reduce?9:dt/700)*1.8;clipV=cT>clipV?Math.min(cT,clipV+step):Math.max(cT,clipV-step);clip.constant=clipV;moving=true;}
+  const cT=view==='top'?1.2:3;
+  if(clipV!==cT){const step=(reduce?9:dt/700)*1.8;clipV=cT>clipV?Math.min(cT,clipV+step):Math.max(cT,clipV-step);clip.constant=clipV;moving=true;}
   {const fl=now<flashUntil&&Math.floor((flashUntil-now)/150)%2===0,on=st.lights||fl;
    const gT=on?1:0;if(glowV!==gT){glowV=reduce?gT:gT>glowV?Math.min(1,glowV+dt/160):Math.max(0,glowV-dt/220);moving=true;}
    for(const m of HEAD)m.emissiveIntensity=1.6*glowV;for(const g of GLOW)g.material.opacity=0.5*glowV;for(const m of TAIL)m.emissiveIntensity=on?9:0;if(now<flashUntil+200)moving=true;}

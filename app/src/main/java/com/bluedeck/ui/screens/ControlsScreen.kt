@@ -198,7 +198,7 @@ fun ControlsScreen(
                     }
                 } }
                 // What is open or unlocked: the same list, in the same words, as Status.
-                val open = status?.let { openingsAttention(it) }.orEmpty()
+                val open = status?.let { openingsAttention(it, carShown = isIoniq5Render(vehicle)) }.orEmpty()
                 if (open.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
                     open.forEach { (icon, text) ->

@@ -290,7 +290,7 @@ fun HomeV2Screen(
                 }
                 item {
                     // The car turns toward whatever is open; this says what it is.
-                    val msg = if (plugged) null else status?.let { openCarMessage(it) }
+                    val msg = if (plugged) null else status?.let { openCarMessage(it, carShown = isIoniq5Render(vehicle) && customImageUri.isNullOrBlank()) }
                     Column(Modifier.fillMaxWidth()) { AnimatedVisibility(visible = msg != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                         var shown by remember { mutableStateOf(msg) }
                         if (msg != null) shown = msg
