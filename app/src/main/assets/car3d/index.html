@@ -168,7 +168,7 @@ function rig(root){
     const L=id[1]==='L',z=id[0]==='F'?1.27:0.01,dp=pivot(L?0.92:-0.92,0.8,z);
     for(const m of [...pick('door_'+id),...pick('win_'+id)])if(!m.name.includes('_handle')&&!(m.parent&&m.parent.name.includes('_handle')))dp.attach(m);
     dp.attach(hp);
-    parts['d'+id]={o:dp,axis:new THREE.Vector3(0,1,0),ang:D((L?-1:1)*(id[0]==='F'?62:66)),v:0,t:0,dur:1000};
+    parts['d'+id]={o:dp,axis:new THREE.Vector3(0,1,0),ang:D((L?-1:1)*(id[0]==='F'?28:30)),v:0,t:0,dur:1000};
   }
   const tp=pivot(0,1.555,-1.02);for(const m of pick('tailgate'))tp.attach(m);
   parts.trunk={o:tp,axis:new THREE.Vector3(1,0,0),ang:D(24),v:0,t:0,dur:1500};
