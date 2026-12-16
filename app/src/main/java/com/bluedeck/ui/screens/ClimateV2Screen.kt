@@ -247,6 +247,7 @@ fun ClimateV2Screen(
                     wheelSupported = caps?.showHeatedSteering != false,
                     editable = editable,
                     place = CarPlacement(k, cx, cy),
+                    sheetHeight = sheetHeight,
                     onSeat = { i ->
                         when (i) {
                             0 -> driver = next(driver, caps?.driver)
@@ -403,6 +404,7 @@ internal fun ClimateCar(
     wheelSupported: Boolean,
     editable: Boolean,
     place: CarPlacement,
+    sheetHeight: androidx.compose.ui.unit.Dp = 0.dp,
     onSeat: (Int) -> Unit,
     onWheel: () -> Unit
 ) {
@@ -439,7 +441,8 @@ internal fun ClimateCar(
                 paint = paint
             ),
             status = null,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
+            coverBottom = sheetHeight
         )
         Canvas(Modifier.fillMaxSize()) {
             val kp = place.k * density

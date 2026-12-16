@@ -27,6 +27,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,6 +95,7 @@ object Car3DHost {
         var config: Car3DConfig = Car3DConfig("hero")
         var rect: android.graphics.RectF? = null     // the car's box, as laid out
         var clip: android.graphics.RectF? = null     // the part of it that is visible (scrolling parents clip it)
+        var cover = 0f                               // px at the bottom of the box that a sheet drawn above the car covers
     }
 
     /** What the page currently has, so nothing is re-sent and no glide ever restarts by accident. */
@@ -221,6 +223,12 @@ object Car3DHost {
         if (owners.lastOrNull() === owner) scheduleSync(false)
     }
 
+    internal fun cover(owner: Owner, px: Float) {
+        if (owner.cover == px) return
+        owner.cover = px
+        if (owners.lastOrNull() === owner) scheduleSync(false)
+    }
+
     internal fun place(owner: Owner, rect: android.graphics.RectF, clip: android.graphics.RectF) {
         owner.rect = rect
         owner.clip = clip
@@ -293,9 +301,15 @@ object Car3DHost {
             if (switched || animate) glideUntil = now + 1100L
         }
         // the clip follows scrolling, but never cuts a glide short
-        val clipJs = if (now < glideUntil) "null" else top.clip?.let {
+        fun android.graphics.RectF?.toJs() = this?.let {
             "[%.5f,%.5f,%.5f,%.5f]".format(java.util.Locale.US, fx(it.left), fy(it.top), fx(it.right), fy(it.bottom))
         } ?: "null"
+        // a sheet drawn over the car's box (Climate) is covered at all times, even mid-glide
+        val limit = top.rect?.let { it.bottom - top.cover }
+        val coverClip = if (top.cover > 0f && limit != null) android.graphics.RectF(0f, 0f, (web?.width ?: 0).toFloat(), limit) else null
+        val clipJs = if (now < glideUntil) coverClip.toJs() else (top.clip?.let { c ->
+            if (limit != null && top.cover > 0f) android.graphics.RectF(c.left, c.top, c.right, minOf(c.bottom, limit)) else c
+        }).toJs()
         if (clipJs != lastClipJs) { android.util.Log.i(TAG, "clip=$clipJs"); eval("car.setClip($clipJs)"); lastClipJs = clipJs }
         if (now < glideUntil) main.postDelayed({ scheduleSync(false) }, glideUntil - now + 60L)
     }
@@ -335,7 +349,7 @@ object Car3DHost {
  * overlay that moves to this box. Touches reach whatever is under it, since the overlay never takes any.
  */
 @Composable
-fun Car3DView(config: Car3DConfig, status: VehicleStatusData?, modifier: Modifier = Modifier) {
+fun Car3DView(config: Car3DConfig, status: VehicleStatusData?, modifier: Modifier = Modifier, coverBottom: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(0f)) {
     val context = LocalContext.current
     val owner = remember { Car3DHost.Owner().also { it.config = config } }
     // Only the screen on top of the back stack holds the car; a back-swipe preview of the one underneath does not.
@@ -347,6 +361,8 @@ fun Car3DView(config: Car3DConfig, status: VehicleStatusData?, modifier: Modifie
             onDispose { Car3DHost.detach(owner) }
         }
     }
+    val coverPx = with(androidx.compose.ui.platform.LocalDensity.current) { coverBottom.toPx() }
+    SideEffect { Car3DHost.cover(owner, coverPx) }
     LaunchedEffect(config) { Car3DHost.configure(owner, config) }
     LaunchedEffect(status) { Car3DHost.setStatus(status) }
     androidx.compose.foundation.layout.Box(
