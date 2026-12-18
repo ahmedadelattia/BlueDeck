@@ -62,6 +62,17 @@ import com.bluedeck.viewmodel.VehicleViewModel
 
 private val LocationMaxWidth = 560.dp
 
+/** "320 ft", "0.4 mi" or "850 m", "2.3 km": by the phone's region. */
+private fun distanceLabel(meters: Float): String {
+    val imperial = java.util.Locale.getDefault().country in setOf("US", "LR", "MM", "GB")
+    return if (imperial) {
+        val ft = meters * 3.28084f
+        if (ft < 528f) "${(ft / 10).toInt() * 10} ft" else "%.1f mi".format(java.util.Locale.US, meters / 1609.344f)
+    } else {
+        if (meters < 1000f) "${(meters / 10).toInt() * 10} m" else "%.1f km".format(java.util.Locale.US, meters / 1000f)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocationScreen(
@@ -259,8 +270,55 @@ private fun CarMap(lat: Double, lon: Double, modifier: Modifier = Modifier) {
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs); mapView.onDetach() }
     }
-    val desc = "Map showing the car's last known position"
     val offline = rememberOffline()
+    // The phone's own position, fetched only when the button is tapped. It stays on the device: it is
+    // drawn on the map and used for the distance, and is never sent anywhere.
+    var phone by remember { mutableStateOf<android.location.Location?>(null) }
+    var locating by remember { mutableStateOf(false) }
+    fun locate() {
+        val lm = context.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager
+        val provider = listOf(android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER)
+            .firstOrNull { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+        if (provider == null) {
+            android.widget.Toast.makeText(context, "Turn on location on your phone to see where you are.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        locating = true
+        try {
+            androidx.core.location.LocationManagerCompat.getCurrentLocation(
+                lm, provider, null as android.os.CancellationSignal?, androidx.core.content.ContextCompat.getMainExecutor(context),
+                androidx.core.util.Consumer<android.location.Location?> { loc ->
+                locating = false
+                if (loc != null) phone = loc
+                else android.widget.Toast.makeText(context, "Couldn't get your position. Try again outside.", android.widget.Toast.LENGTH_SHORT).show()
+            })
+        } catch (_: SecurityException) { locating = false }
+    }
+    val askPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted -> if (granted.values.any { it }) locate() }
+    fun onMyLocation() {
+        val ok = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (ok) locate() else askPermission.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+    val away = phone?.let { me -> FloatArray(1).also { android.location.Location.distanceBetween(me.latitude, me.longitude, lat, lon, it) }[0] }
+    // Show both: once the phone's position is known, zoom to fit the two of them.
+    LaunchedEffect(phone) {
+        val me = phone ?: return@LaunchedEffect
+        val d = away ?: return@LaunchedEffect
+        mapView.post {
+            if (d < 40f) { mapView.controller.setZoom(18.0); mapView.controller.setCenter(org.osmdroid.util.GeoPoint(lat, lon)) }
+            else mapView.zoomToBoundingBox(
+                org.osmdroid.util.BoundingBox.fromGeoPoints(listOf(org.osmdroid.util.GeoPoint(lat, lon), org.osmdroid.util.GeoPoint(me.latitude, me.longitude))),
+                true, (72 * context.resources.displayMetrics.density).toInt()
+            )
+        }
+    }
+    val desc = "Map showing the car's last known position" + (away?.let { ", and you, ${distanceLabel(it)} away" } ?: "")
+    var centered by remember { mutableStateOf<org.osmdroid.util.GeoPoint?>(null) }
     Box(modifier.clipToBounds().semantics { contentDescription = desc }) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -282,7 +340,23 @@ private fun CarMap(lat: Double, lon: Double, modifier: Modifier = Modifier) {
                     setAnchor(org.osmdroid.views.overlay.Marker.ANCHOR_CENTER, org.osmdroid.views.overlay.Marker.ANCHOR_CENTER)
                     setInfoWindow(null)
                 })
-                mv.controller.setCenter(p)
+                // you: a hollow ring, so the filled dot stays the car
+                phone?.let { me ->
+                    val ringDot = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(ring)
+                        setStroke((4 * dp).toInt(), markerColor)
+                        setSize((22 * dp).toInt(), (22 * dp).toInt())
+                    }
+                    mv.overlays.add(org.osmdroid.views.overlay.Marker(mv).apply {
+                        position = org.osmdroid.util.GeoPoint(me.latitude, me.longitude)
+                        icon = ringDot
+                        setAnchor(org.osmdroid.views.overlay.Marker.ANCHOR_CENTER, org.osmdroid.views.overlay.Marker.ANCHOR_CENTER)
+                        setInfoWindow(null)
+                    })
+                }
+                // only re-centre when the car moves, not every time something else changes
+                if (centered != p) { centered = p; mv.controller.setCenter(p) }
                 mv.invalidate()
             }
         )
@@ -313,6 +387,33 @@ private fun CarMap(lat: Double, lon: Double, modifier: Modifier = Modifier) {
                     kotlinx.coroutines.delay(750)   // let the canvas finish fading onto the dot
                 }
                 landed = true
+            }
+        }
+        // where you are: one button, one line of distance
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (away != null) {
+                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                    Text(
+                        "You're ${distanceLabel(away)} from the car",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+            Surface(
+                onClick = { if (!locating) onMyLocation() },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (locating) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurface)
+                    else Icon(Icons.Filled.MyLocation, "Show where I am", modifier = Modifier.size(22.dp))
+                }
             }
         }
         if (offline) {
