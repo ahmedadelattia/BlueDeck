@@ -274,39 +274,47 @@ private fun CarMap(lat: Double, lon: Double, modifier: Modifier = Modifier) {
     // The phone's own position, fetched only when the button is tapped. It stays on the device: it is
     // drawn on the map and used for the distance, and is never sent anywhere.
     var phone by remember { mutableStateOf<android.location.Location?>(null) }
-    var locating by remember { mutableStateOf(false) }
-    fun locate() {
-        val lm = context.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager
-        val provider = listOf(android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER)
-            .firstOrNull { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
-        if (provider == null) {
-            android.widget.Toast.makeText(context, "Turn on location on your phone to see where you are.", android.widget.Toast.LENGTH_LONG).show()
-            return
-        }
-        locating = true
-        try {
-            androidx.core.location.LocationManagerCompat.getCurrentLocation(
-                lm, provider, null as android.os.CancellationSignal?, androidx.core.content.ContextCompat.getMainExecutor(context),
-                androidx.core.util.Consumer<android.location.Location?> { loc ->
-                locating = false
-                if (loc != null) phone = loc
-                else android.widget.Toast.makeText(context, "Couldn't get your position. Try again outside.", android.widget.Toast.LENGTH_SHORT).show()
-            })
-        } catch (_: SecurityException) { locating = false }
-    }
+    fun hasPerm() = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED ||
+        androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+    var permitted by remember { mutableStateOf(hasPerm()) }
     val askPermission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
-    ) { granted -> if (granted.values.any { it }) locate() }
-    fun onMyLocation() {
-        val ok = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED ||
-            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (ok) locate() else askPermission.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+    ) { granted -> permitted = granted.values.any { it } || hasPerm() }
+    // Asked once, when the map opens. If it is declined the map simply shows the car alone.
+    LaunchedEffect(Unit) {
+        if (!permitted) askPermission.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+    // Follows the phone while the screen is open and stops when it closes or goes to the background.
+    DisposableEffect(permitted, lifecycleOwner) {
+        val lm = context.getSystemService(android.content.Context.LOCATION_SERVICE) as android.location.LocationManager
+        val listener = android.location.LocationListener { loc -> phone = loc }
+        var on = false
+        fun start() {
+            if (on || !permitted) return
+            val providers = listOf(android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER)
+                .filter { runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
+            try {
+                providers.forEach { lm.requestLocationUpdates(it, 4000L, 5f, listener, android.os.Looper.getMainLooper()) }
+                if (phone == null) providers.firstNotNullOfOrNull { lm.getLastKnownLocation(it) }?.let { phone = it }
+                on = providers.isNotEmpty()
+            } catch (_: SecurityException) { }
+        }
+        fun stop() { if (on) { lm.removeUpdates(listener); on = false } }
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_START) start()
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) stop()
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        start()
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs); stop() }
     }
     val away = phone?.let { me -> FloatArray(1).also { android.location.Location.distanceBetween(me.latitude, me.longitude, lat, lon, it) }[0] }
     // Show both: once the phone's position is known, zoom to fit the two of them.
-    LaunchedEffect(phone) {
+    val firstFix = phone != null
+    LaunchedEffect(firstFix) {
+        if (!firstFix) return@LaunchedEffect
         val me = phone ?: return@LaunchedEffect
         val d = away ?: return@LaunchedEffect
         mapView.post {
@@ -389,31 +397,18 @@ private fun CarMap(lat: Double, lon: Double, modifier: Modifier = Modifier) {
                 landed = true
             }
         }
-        // where you are: one button, one line of distance
-        Row(
-            Modifier.align(Alignment.BottomCenter).padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (away != null) {
-                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-                    Text(
-                        "You're ${distanceLabel(away)} from the car",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                    )
-                }
-            }
+        // how far you are from the car
+        if (away != null) {
             Surface(
-                onClick = { if (!locating) onMyLocation() },
-                shape = CircleShape,
+                shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (locating) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurface)
-                    else Icon(Icons.Filled.MyLocation, "Show where I am", modifier = Modifier.size(22.dp))
-                }
+                Text(
+                    "You're ${distanceLabel(away)} from the car",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
             }
         }
         if (offline) {
