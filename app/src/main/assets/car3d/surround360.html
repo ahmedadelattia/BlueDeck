@@ -27,29 +27,31 @@ look(+Q.get('az')||35,+Q.get('el')||30,+Q.get('d')||10.5);
 const PPM=68,TW=632,TH=720,TCX=315,TCY=352;          // top-down image: pixels per metre, car centre
 // pos, yaw (0 = +z nose, 90 = +x driver side), pitch down, fisheye focal px/rad, image centre
 const CAMS={
- front:{p:[0,0.62,2.30],yaw:0,pitch:22,f:262,c:[480,356]},
- rear :{p:[0,0.95,-2.35],yaw:180,pitch:28,f:262,c:[480,356]},
- left :{p:[0.98,1.0,0.55],yaw:90,pitch:38,f:262,c:[480,356]},
- right:{p:[-0.98,1.0,0.55],yaw:-90,pitch:38,f:262,c:[480,356]}};
+ front:{p:[-0.030,0.695,2.072],yaw:-2.30,pitch:1.84,roll:0.631,f:250.22,c:[491.85,362.43],k:0.01468},
+ rear :{p:[0.008,0.665,-2.303],yaw:180.906,pitch:22.127,roll:0.077,f:246.49,c:[478.42,355.68],k:0.03210},
+ left :{p:[0.983,0.986,0.498],yaw:111.248,pitch:58.818,roll:-27.457,f:244.78,c:[477.85,353.93],k:0.03237},
+ right:{p:[-0.968,1.011,0.490],yaw:-119.733,pitch:58.198,roll:18.045,f:250.94,c:[476.68,354.76],k:0.02400}};  // fitted so the floor seen by each camera matches the stitched top-down picture
 const names=['front','rear','left','right'],tex={};
 const blank=new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1);blank.needsUpdate=true;
 const loader=new THREE.TextureLoader();
 const uni={tF:{value:blank},tR:{value:blank},tL:{value:blank},tRt:{value:blank},has:{value:new THREE.Vector4(0,0,0,0)},
   cp:{value:names.map(n=>new THREE.Vector3(...CAMS[n].p))},fw:{value:[]},rt:{value:[]},up:{value:[]},
-  fo:{value:names.map(n=>CAMS[n].f)},ce:{value:names.map(n=>new THREE.Vector2(...CAMS[n].c))},ts:{value:new THREE.Vector2(960,720)}};
-function basis(c){const y=c.yaw*D2R,p=c.pitch*D2R;
+  fo:{value:names.map(n=>CAMS[n].f)},ck:{value:names.map(n=>CAMS[n].k||0)},ce:{value:names.map(n=>new THREE.Vector2(...CAMS[n].c))},ts:{value:new THREE.Vector2(960,720)}};
+function basis(c){const y=c.yaw*D2R,p=c.pitch*D2R,ro=(c.roll||0)*D2R;
   const fw=new THREE.Vector3(Math.sin(y)*Math.cos(p),-Math.sin(p),Math.cos(y)*Math.cos(p));
-  const rt=new THREE.Vector3(-Math.cos(y),0,Math.sin(y));      // to the camera's right (right = forward x up)
-  const up=new THREE.Vector3().crossVectors(rt,fw).normalize();return [fw,rt,up];}
+  const rt0=new THREE.Vector3(-Math.cos(y),0,Math.sin(y));       // to the camera's right (right = forward x up)
+  const up0=new THREE.Vector3().crossVectors(rt0,fw).normalize();
+  const rt=rt0.clone().multiplyScalar(Math.cos(ro)).addScaledVector(up0,Math.sin(ro));
+  const up=up0.clone().multiplyScalar(Math.cos(ro)).addScaledVector(rt0,-Math.sin(ro));return [fw,rt,up];}
 names.forEach(n=>{const [a,b,c]=basis(CAMS[n]);uni.fw.value.push(a);uni.rt.value.push(b);uni.up.value.push(c);});
 // ---- the standing walls: each pixel of a wall looks up the fisheye cameras that can see it
 const LOOK=`uniform sampler2D tF,tR,tL,tRt;uniform vec4 has;
- uniform vec3 cp[4],fw[4],rt[4],up[4];uniform float fo[4];uniform vec2 ce[4],ts;
+ uniform vec3 cp[4],fw[4],rt[4],up[4];uniform float fo[4],ck[4];uniform vec2 ce[4],ts;
  vec4 look(int i,sampler2D t){vec3 d=normalize(vP-cp[i]);float z=dot(d,fw[i]);float th=acos(clamp(z,-1.,1.));
-  float ph=atan(dot(d,up[i]),dot(d,rt[i]));float r=fo[i]*th;vec2 px=ce[i]+vec2(cos(ph),-sin(ph))*r;
+  float ph=atan(dot(d,up[i]),dot(d,rt[i]));float r=fo[i]*(th+ck[i]*th*th*th);vec2 px=ce[i]+vec2(cos(ph),-sin(ph))*r;
   vec2 uv=vec2(px.x/ts.x,1.-px.y/ts.y);
   float inCircle=1.-smoothstep(0.86,0.99,length((px-ce[i])/vec2(470.,352.)));
-  float az=smoothstep(0.2,0.85,dot(normalize(d.xz),normalize(fw[i].xz)));
+  float az=smoothstep(0.2,0.85,dot(normalize(d.xz),i==0?vec2(0.,1.):i==1?vec2(0.,-1.):i==2?vec2(1.,0.):vec2(-1.,0.)));
   float w=inCircle*az*step(th,1.75);return vec4(texture2D(t,uv).rgb,w);}
 
  vec4 camsAt(){vec4 a=look(0,tF)*has.x,b=look(1,tR)*has.y,c=look(2,tL)*has.z,e=look(3,tRt)*has.w;float ws=a.a+b.a+c.a+e.a;return vec4((a.rgb*a.a+b.rgb*b.a+c.rgb*c.a+e.rgb*e.a)/max(ws,1e-3),ws);}`;
@@ -102,7 +104,7 @@ function setImages(o){let pending=0;const done=()=>{if(--pending<=0)window.DONE2
   put('front',o.front,t=>{uni.tF.value=t;uni.has.value.x=1;});put('rear',o.rear,t=>{uni.tR.value=t;uni.has.value.y=1;});
   put('left',o.left,t=>{uni.tL.value=t;uni.has.value.z=1;});put('right',o.right,t=>{uni.tRt.value=t;uni.has.value.w=1;});
   if(!pending)window.DONE2=true;}
-window.s360={setImages,setPaint,look,CAMS,uni,rebuild(){names.forEach((n,i)=>{const [a,b,c]=basis(CAMS[n]);uni.fw.value[i].copy(a);uni.rt.value[i].copy(b);uni.up.value[i].copy(c);uni.cp.value[i].set(...CAMS[n].p);uni.fo.value[i]=CAMS[n].f;});}};
+window.s360={setImages,setPaint,look,CAMS,uni,rebuild(){names.forEach((n,i)=>{const [a,b,c]=basis(CAMS[n]);uni.fw.value[i].copy(a);uni.rt.value[i].copy(b);uni.up.value[i].copy(c);uni.cp.value[i].set(...CAMS[n].p);uni.fo.value[i]=CAMS[n].f;uni.ck.value[i]=CAMS[n].k||0;uni.ce.value[i].set(...CAMS[n].c);});}};
 ready();
 addEventListener('resize',()=>{R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();});
 R.setAnimationLoop(()=>{ctl.update();R.render(scene,cam);});
