@@ -39,8 +39,8 @@ const uni={tF:{value:blank},tR:{value:blank},tL:{value:blank},tRt:{value:blank},
   fo:{value:names.map(n=>CAMS[n].f)},ce:{value:names.map(n=>new THREE.Vector2(...CAMS[n].c))},ts:{value:new THREE.Vector2(960,720)}};
 function basis(c){const y=c.yaw*D2R,p=c.pitch*D2R;
   const fw=new THREE.Vector3(Math.sin(y)*Math.cos(p),-Math.sin(p),Math.cos(y)*Math.cos(p));
-  const rt=new THREE.Vector3(Math.cos(y),0,-Math.sin(y));       // to the camera's right
-  const up=new THREE.Vector3().crossVectors(rt,fw).multiplyScalar(-1).normalize();return [fw,rt,up];}
+  const rt=new THREE.Vector3(-Math.cos(y),0,Math.sin(y));      // to the camera's right (right = forward x up)
+  const up=new THREE.Vector3().crossVectors(rt,fw).normalize();return [fw,rt,up];}
 names.forEach(n=>{const [a,b,c]=basis(CAMS[n]);uni.fw.value.push(a);uni.rt.value.push(b);uni.up.value.push(c);});
 // ---- the standing walls: each pixel of a wall looks up the fisheye cameras that can see it
 const LOOK=`uniform sampler2D tF,tR,tL,tRt;uniform vec4 has;
