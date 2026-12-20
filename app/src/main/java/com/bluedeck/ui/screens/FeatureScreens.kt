@@ -148,7 +148,21 @@ fun LocationScreen(
             Spacer(Modifier.height(20.dp))
             if (hasFix && coord != null) {
                 ActionButton(
-                    label = "Directions", icon = Icons.Filled.Directions, primary = true,
+                    label = "Take me to the car", icon = Icons.Filled.Directions, primary = true,
+                    onClick = {
+                        // walking directions from where you are, in Google Maps; any maps app or the browser if it is missing
+                        val gm = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${coord.lat},${coord.lon}&mode=w"))
+                            .setPackage("com.google.android.apps.maps")
+                        val web = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${coord.lat},${coord.lon}&travelmode=walking")
+                        )
+                        try { context.startActivity(gm) } catch (_: android.content.ActivityNotFoundException) { context.startActivity(web) }
+                    }
+                )
+                Spacer(Modifier.height(8.dp))
+                ActionButton(
+                    label = "Open in Maps", icon = Icons.Filled.Map, primary = false,
                     onClick = {
                         val label = Uri.encode(vehicle?.displayName ?: "Vehicle")
                         val uri = Uri.parse("geo:${coord.lat},${coord.lon}?q=${coord.lat},${coord.lon}($label)")
