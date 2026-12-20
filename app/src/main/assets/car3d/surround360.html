@@ -76,12 +76,16 @@ const gMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THRE
   float ell=length(q/vec2(3.9,4.5));float a=(1.-smoothstep(0.95,1.3,ell))*cover;
   // the picture contains the car itself; paint it out so the 3D car stands on clean ground
   vec2 d=abs(q)-vec2(0.98,2.36);float box=1.-smoothstep(0.,0.25,max(d.x,d.y));
-  col=mix(col,vec3(0.05,0.052,0.056),box);a=max(a,box*ok);
+  // under the car, smear in the ground from just outside its outline instead of a flat patch
+  vec2 hs=vec2(0.98,2.36);vec2 qo=(d.x>d.y)?vec2(sign(q.x)*(hs.x+0.4),q.y):vec2(q.x,sign(q.y)*(hs.y+0.4));
+  vec2 po=qo*68.+vec2(315.,352.);vec3 fill=texture2D(t,vec2(po.x/632.,1.-po.y/720.)).rgb;
+  col=mix(col,mix(fill,vec3(0.03),0.35),box);a=max(a,box*ok);
   gl_FragColor=vec4(col,a);
   #include <colorspace_fragment>
  }`});
 const gnd=new THREE.Mesh(new THREE.PlaneGeometry(TW/PPM,TH/PPM),gMat);gnd.rotation.x=-Math.PI/2;
-gnd.position.set(((TW/2)-TCX)/PPM,0.01,((TH/2)-TCY)/PPM);gnd.renderOrder=1;scene.add(gnd);
+gnd.scale.x=-1;   // seen from above with the nose up, the picture's right is the passenger side (-x)
+gnd.position.set(-((TW/2)-TCX)/PPM,0.01,((TH/2)-TCY)/PPM);gnd.renderOrder=1;scene.add(gnd);
 // ---- the car
 scene.add(new THREE.AmbientLight(0xffffff,0.35));const L=new THREE.DirectionalLight(0xffffff,1.1);L.position.set(3,6,4);scene.add(L);
 const PAINT=[];
