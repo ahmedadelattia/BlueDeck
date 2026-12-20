@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.rememberScrollState
@@ -814,10 +815,13 @@ fun SurroundViewScreen(
     onNavigateBack: () -> Unit
 ) {
     val snapshot by vehicleViewModel.surroundViewSnapshot.collectAsStateWithLifecycle()
+    val history by vehicleViewModel.surroundHistory.collectAsStateWithLifecycle()
     val commandState by vehicleViewModel.commandState.collectAsStateWithLifecycle()
     val vehicle by vehicleViewModel.selectedVehicle.collectAsStateWithLifecycle()
     val got = snapshot?.hasAnyImage == true
     val busy = commandState.status == CommandStatus.LOADING
+    // the last snapshots are kept on the phone: opening the screen shows the newest without waking the car
+    LaunchedEffect(vehicle?.vin) { vehicleViewModel.loadSurroundCache() }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000L); now = System.currentTimeMillis() } }
     val age = snapshot?.capturedAtMillis?.takeIf { it > 0L }?.let { freshnessLabel(now - it) }
@@ -873,6 +877,19 @@ fun SurroundViewScreen(
                     )
                 }
                 Spacer(Modifier.height(16.dp))
+                if (history.size > 1 || (history.size == 1 && got)) {
+                    // earlier snapshots, newest first, by when each was taken
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        history.forEach { at ->
+                            FilterChip(
+                                selected = snapshot?.capturedAtMillis == at,
+                                onClick = { vehicleViewModel.showSurroundSnapshot(at) },
+                                label = { Text(snapshotLabel(at)) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
                 val snap = snapshot
                 if (snap != null && got) SurroundImages(snap) else SurroundCabin(vehicle = vehicle, live = false)
                 Spacer(Modifier.height(16.dp))
@@ -882,6 +899,11 @@ fun SurroundViewScreen(
                     enabled = !busy, loading = busy,
                     onClick = { confirm = true }
                 )
+                snapshot?.capturedAtMillis?.takeIf { got && it in history }?.let { at ->
+                    TextButton(onClick = { vehicleViewModel.deleteSurroundSnapshot(at) }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Text("Delete this snapshot from the phone")
+                    }
+                }
                 Spacer(Modifier.height(32.dp))
             }
         }
@@ -905,6 +927,20 @@ private fun saveSurroundImage(context: android.content.Context, bmp: android.gra
         values.clear(); values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0); cr.update(uri, values, null, null)
         uri
     } catch (e: Exception) { cr.delete(uri, null, null); null }
+}
+
+/** "Today 2:14 PM", "Yesterday 9:03 AM", "Dec 18, 9:03 AM". */
+private fun snapshotLabel(at: Long): String {
+    val cal = java.util.Calendar.getInstance().apply { timeInMillis = at }
+    val now = java.util.Calendar.getInstance()
+    fun sameDay(a: java.util.Calendar, b: java.util.Calendar) = a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) && a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR)
+    val yesterday = (now.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
+    val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(at))
+    return when {
+        sameDay(cal, now) -> "Today $time"
+        sameDay(cal, yesterday) -> "Yesterday $time"
+        else -> java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(java.util.Date(at)) + ", " + time
+    }
 }
 
 @Composable

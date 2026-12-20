@@ -140,6 +140,10 @@ class VehicleViewModel @Inject constructor(
     )
     val driverProfiles: StateFlow<List<DriverProfile>> = _driverProfiles.asStateFlow()
 
+    private val surroundCache by lazy { com.bluedeck.data.SurroundCache(appContext) }
+    private val _surroundHistory = MutableStateFlow<List<Long>>(emptyList())
+    /** Capture times of the saved snapshots for the selected car, newest first. */
+    val surroundHistory: StateFlow<List<Long>> = _surroundHistory.asStateFlow()
     private val _surroundViewSnapshot = MutableStateFlow<SurroundViewSnapshot?>(null)
     val surroundViewSnapshot: StateFlow<SurroundViewSnapshot?> = _surroundViewSnapshot.asStateFlow()
 
@@ -1061,6 +1065,40 @@ class VehicleViewModel @Inject constructor(
         }
     }
 
+    /** Reads the saved snapshots for the selected car; shows the newest unless one is already on screen. */
+    fun loadSurroundCache() {
+        val vin = _selectedVehicle.value?.vin ?: return
+        viewModelScope.launch {
+            val (list, latest) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val l = surroundCache.list(vin)
+                l to (if (_surroundViewSnapshot.value == null) l.firstOrNull()?.let { surroundCache.load(vin, it) } else null)
+            }
+            _surroundHistory.value = list
+            if (latest != null && _surroundViewSnapshot.value == null) _surroundViewSnapshot.value = latest
+        }
+    }
+
+    fun showSurroundSnapshot(at: Long) {
+        val vin = _selectedVehicle.value?.vin ?: return
+        viewModelScope.launch {
+            val snap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { surroundCache.load(vin, at) }
+            if (snap != null) _surroundViewSnapshot.value = snap
+        }
+    }
+
+    fun deleteSurroundSnapshot(at: Long) {
+        val vin = _selectedVehicle.value?.vin ?: return
+        viewModelScope.launch {
+            val (list, next) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                surroundCache.delete(vin, at)
+                val l = surroundCache.list(vin)
+                l to l.firstOrNull()?.let { surroundCache.load(vin, it) }
+            }
+            _surroundHistory.value = list
+            if (_surroundViewSnapshot.value?.capturedAtMillis == at) _surroundViewSnapshot.value = next
+        }
+    }
+
     fun requestSurroundView() {
         val vehicle = _selectedVehicle.value ?: return
         viewModelScope.launch {
@@ -1075,6 +1113,10 @@ class VehicleViewModel @Inject constructor(
             when (result) {
                 is Result.Success -> {
                     _surroundViewSnapshot.value = result.data
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { surroundCache.save(vehicle.vin, result.data) }
+                        _surroundHistory.value = surroundCache.list(vehicle.vin)
+                    }
                     _commandState.value = CommandState(CommandStatus.SUCCESS, "Camera images received")
                     addCommandHistory("Surround view", "Snapshot updated", true)
                 }
