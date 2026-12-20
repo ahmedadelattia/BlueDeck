@@ -84,8 +84,8 @@ const gMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THRE
   #include <colorspace_fragment>
  }`});
 const gnd=new THREE.Mesh(new THREE.PlaneGeometry(TW/PPM,TH/PPM),gMat);gnd.rotation.x=-Math.PI/2;
-gnd.scale.x=-1;   // seen from above with the nose up, the picture's right is the passenger side (-x)
-gnd.position.set(-((TW/2)-TCX)/PPM,0.01,((TH/2)-TCY)/PPM);gnd.renderOrder=1;scene.add(gnd);
+gnd.scale.set(-1,-1,1);   // seen from above with the nose up, the picture's right is the passenger side (-x)
+gnd.position.set(-((TW/2)-TCX)/PPM,0.01,-((TH/2)-TCY)/PPM);gnd.renderOrder=1;scene.add(gnd);
 // ---- the car
 scene.add(new THREE.AmbientLight(0xffffff,0.35));const L=new THREE.DirectionalLight(0xffffff,1.1);L.position.set(3,6,4);scene.add(L);
 const PAINT=[];
