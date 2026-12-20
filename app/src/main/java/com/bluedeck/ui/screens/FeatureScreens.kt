@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +36,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -210,7 +217,20 @@ fun LocationScreen(
             AnimatedVisibility(visible = commandState.status != CommandStatus.IDLE) {
                 CommandStatusBanner(commandState = commandState, compact = true)
             }
+            // Half-folded like a laptop: map on the upper half, arrow and buttons on the lower half.
+            val fold = rememberTabletopFold()
+            var top by remember { mutableFloatStateOf(0f) }
+            val density = androidx.compose.ui.platform.LocalDensity.current
             when {
+                hasFix && coord != null && fold != null -> Column(Modifier.fillMaxSize().onGloballyPositioned { top = it.positionInWindow().y }) {
+                    val mapH = with(density) { (fold.first - top).coerceAtLeast(0f).toDp() }
+                    val hinge = with(density) { (fold.second - fold.first).coerceAtLeast(0f).toDp() }
+                    CarMap(coord.lat, coord.lon, phone, Modifier.fillMaxWidth().height(mapH))
+                    Spacer(Modifier.height(hinge))
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) {
+                        panel(Modifier.widthIn(max = LocationMaxWidth).fillMaxWidth())
+                    }
+                }
                 hasFix && coord != null && landscape -> Row(Modifier.fillMaxSize()) {
                     CarMap(coord.lat, coord.lon, phone, Modifier.weight(1f).fillMaxHeight())
                     panel(Modifier.width(360.dp).fillMaxHeight())
@@ -227,6 +247,24 @@ fun LocationScreen(
             }
         }
     }
+}
+
+/**
+ * Where the fold is (top and bottom in window pixels) while the phone is half-open with a horizontal
+ * hinge, as when it stands on a table. Null when flat, folded shut, or on a phone that doesn't fold.
+ */
+@Composable
+private fun rememberTabletopFold(): Pair<Float, Float>? {
+    val activity = LocalContext.current.let { c ->
+        generateSequence(c) { (it as? android.content.ContextWrapper)?.baseContext }.firstOrNull { it is android.app.Activity } as? android.app.Activity
+    } ?: return null
+    val info by remember(activity) {
+        androidx.window.layout.WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val f = info?.displayFeatures?.filterIsInstance<androidx.window.layout.FoldingFeature>()?.firstOrNull() ?: return null
+    if (f.state != androidx.window.layout.FoldingFeature.State.HALF_OPENED ||
+        f.orientation != androidx.window.layout.FoldingFeature.Orientation.HORIZONTAL) return null
+    return f.bounds.top.toFloat() to f.bounds.bottom.toFloat()
 }
 
 private fun compassName(deg: Int): String {
@@ -850,22 +888,52 @@ fun SurroundViewScreen(
     }
 }
 
+/** Saves a camera image to Pictures/BlueDeck. Returns its uri, or null (Android 9 and older, or a write failure). */
+private fun saveSurroundImage(context: android.content.Context, bmp: android.graphics.Bitmap, label: String, takenAt: Long): Uri? {
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return null
+    val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date(if (takenAt > 0) takenAt else System.currentTimeMillis()))
+    val values = android.content.ContentValues().apply {
+        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "BlueDeck_${stamp}_${label.lowercase().replace(' ', '-')}.jpg")
+        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/BlueDeck")
+        put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+    }
+    val cr = context.contentResolver
+    val uri = cr.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+    return try {
+        cr.openOutputStream(uri)?.use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+        values.clear(); values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0); cr.update(uri, values, null, null)
+        uri
+    } catch (e: Exception) { cr.delete(uri, null, null); null }
+}
+
 @Composable
 private fun SurroundImages(snap: SurroundViewSnapshot) {
+    val context = LocalContext.current
+    var viewing by remember { mutableStateOf<Pair<String, android.graphics.Bitmap>?>(null) }
+    // one saved copy per image, so Save then Open doesn't make two files
+    val saved = remember(snap) { mutableMapOf<String, Uri>() }
+    fun save(label: String, bmp: android.graphics.Bitmap): Uri? =
+        saved[label] ?: saveSurroundImage(context, bmp, label, snap.capturedAtMillis)?.also { saved[label] = it }
+    fun toast(t: String) = android.widget.Toast.makeText(context, t, android.widget.Toast.LENGTH_SHORT).show()
+
     @Composable
     fun tile(label: String, bmp: android.graphics.Bitmap?, mod: Modifier = Modifier) {
         if (bmp == null) return
         Column(mod) {
             androidx.compose.foundation.Image(
                 bitmap = bmp.asImageBitmap(),
-                contentDescription = "$label camera",
+                contentDescription = "$label camera. Tap to open.",
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().aspectRatio(bmp.width.toFloat() / bmp.height).clip(RoundedCornerShape(12.dp))
+                    .clickable { viewing = label to bmp }
             )
             Spacer(Modifier.height(4.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+    val all = listOf("Top-down" to snap.top, "Front" to snap.front, "Rear" to snap.rear, "Left" to snap.left, "Right" to snap.right)
+        .mapNotNull { (l, b) -> b?.let { l to it } }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         tile("Top-down", snap.top)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -873,6 +941,72 @@ private fun SurroundImages(snap: SurroundViewSnapshot) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             tile("Left", snap.left, Modifier.weight(1f)); tile("Right", snap.right, Modifier.weight(1f))
+        }
+        ActionButton(
+            label = "Save all to Photos", icon = Icons.Filled.Download, primary = false,
+            onClick = {
+                val n = all.count { (l, b) -> save(l, b) != null }
+                toast(if (n > 0) "Saved $n photo${if (n == 1) "" else "s"} to Pictures/BlueDeck" else "Saving needs Android 10 or newer")
+            }
+        )
+    }
+
+    viewing?.let { (label, bmp) ->
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { viewing = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            var scale by remember { mutableFloatStateOf(1f) }
+            var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+            val zoom = androidx.compose.foundation.gestures.rememberTransformableState { z, pan, _ ->
+                scale = (scale * z).coerceIn(1f, 6f)
+                offset = if (scale == 1f) androidx.compose.ui.geometry.Offset.Zero else offset + pan
+            }
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+                androidx.compose.foundation.Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "$label camera",
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                        .then(Modifier.transformable(zoom))
+                        .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }
+                )
+                Row(
+                    Modifier.fillMaxWidth().align(Alignment.TopStart).padding(8.dp).windowInsetsPadding(WindowInsets.safeDrawing),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { viewing = null }) { Icon(Icons.Filled.Close, "Close", tint = androidx.compose.ui.graphics.Color.White) }
+                    Text(label, style = MaterialTheme.typography.titleMedium, color = androidx.compose.ui.graphics.Color.White)
+                }
+                Row(
+                    Modifier.align(Alignment.BottomCenter).padding(16.dp).windowInsetsPadding(WindowInsets.safeDrawing),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(onClick = {
+                        toast(if (save(label, bmp) != null) "Saved to Pictures/BlueDeck" else "Saving needs Android 10 or newer")
+                    }, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                        Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Download, null, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Save")
+                        }
+                    }
+                    Surface(onClick = {
+                        val uri = save(label, bmp)
+                        if (uri == null) toast("Opening needs Android 10 or newer")
+                        else try {
+                            context.startActivity(
+                                Intent.createChooser(
+                                    Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                                    "Open with"
+                                )
+                            )
+                        } catch (_: android.content.ActivityNotFoundException) { toast("No app can open photos") }
+                    }, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                        Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.PhotoLibrary, null, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Open")
+                        }
+                    }
+                }
+            }
         }
     }
 }

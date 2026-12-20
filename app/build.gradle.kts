@@ -110,6 +110,8 @@ dependencies {
     // Google Maps for the Location screen (key from MAPS_API_KEY in local.properties or the environment)
     implementation("com.google.maps.android:maps-compose:6.2.1")
     implementation("com.google.android.gms:play-services-maps:19.0.0")
+    // fold posture (tabletop) on foldables
+    implementation("androidx.window:window:1.3.0")
 
     // Hilt DI
     implementation(libs.hilt.android)
