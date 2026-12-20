@@ -43,9 +43,7 @@ function basis(c){const y=c.yaw*D2R,p=c.pitch*D2R;
   const up=new THREE.Vector3().crossVectors(rt,fw).multiplyScalar(-1).normalize();return [fw,rt,up];}
 names.forEach(n=>{const [a,b,c]=basis(CAMS[n]);uni.fw.value.push(a);uni.rt.value.push(b);uni.up.value.push(c);});
 // ---- the standing walls: each pixel of a wall looks up the fisheye cameras that can see it
-const wallMat=new THREE.ShaderMaterial({transparent:true,side:THREE.BackSide,depthWrite:false,uniforms:uni,
- vertexShader:`varying vec3 vP;void main(){vec4 w=modelMatrix*vec4(position,1.);vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
- fragmentShader:`precision highp float;varying vec3 vP;uniform sampler2D tF,tR,tL,tRt;uniform vec4 has;
+const LOOK=`uniform sampler2D tF,tR,tL,tRt;uniform vec4 has;
  uniform vec3 cp[4],fw[4],rt[4],up[4];uniform float fo[4];uniform vec2 ce[4],ts;
  vec4 look(int i,sampler2D t){vec3 d=normalize(vP-cp[i]);float z=dot(d,fw[i]);float th=acos(clamp(z,-1.,1.));
   float ph=atan(dot(d,up[i]),dot(d,rt[i]));float r=fo[i]*th;vec2 px=ce[i]+vec2(cos(ph),-sin(ph))*r;
@@ -53,7 +51,11 @@ const wallMat=new THREE.ShaderMaterial({transparent:true,side:THREE.BackSide,dep
   float inCircle=1.-smoothstep(0.86,0.99,length((px-ce[i])/vec2(470.,352.)));
   float az=smoothstep(0.2,0.85,dot(normalize(d.xz),normalize(fw[i].xz)));
   float w=inCircle*az*step(th,1.75);return vec4(texture2D(t,uv).rgb,w);}
- void main(){vec4 a=look(0,tF)*has.x,b=look(1,tR)*has.y,c=look(2,tL)*has.z,e=look(3,tRt)*has.w;
+
+ vec4 camsAt(){vec4 a=look(0,tF)*has.x,b=look(1,tR)*has.y,c=look(2,tL)*has.z,e=look(3,tRt)*has.w;float ws=a.a+b.a+c.a+e.a;return vec4((a.rgb*a.a+b.rgb*b.a+c.rgb*c.a+e.rgb*e.a)/max(ws,1e-3),ws);}`;
+const wallMat=new THREE.ShaderMaterial({transparent:true,side:THREE.BackSide,depthWrite:false,uniforms:uni,
+ vertexShader:`varying vec3 vP;void main(){vec4 w=modelMatrix*vec4(position,1.);vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+ fragmentShader:`precision highp float;varying vec3 vP;${LOOK} void main(){vec4 a=look(0,tF)*has.x,b=look(1,tR)*has.y,c=look(2,tL)*has.z,e=look(3,tRt)*has.w;
   float ws=a.a+b.a+c.a+e.a;vec3 col=(a.rgb*a.a+b.rgb*b.a+c.rgb*c.a+e.rgb*e.a)/max(ws,1e-3);
   float fade=1.-smoothstep(1.3,3.6,vP.y);float edge=smoothstep(0.0,0.25,vP.y);
   gl_FragColor=vec4(col,min(1.,ws*2.)*fade*edge);
@@ -62,16 +64,20 @@ const wallMat=new THREE.ShaderMaterial({transparent:true,side:THREE.BackSide,dep
 const RX=3.9,RZ=4.5,H=3.8;
 const wall=new THREE.Mesh(new THREE.CylinderGeometry(1,1,H,96,1,true),wallMat);wall.scale.set(RX,1,RZ);wall.position.y=H/2;wall.renderOrder=2;scene.add(wall);
 // ---- ground: the car's own stitched top-down picture, faded out at the edges, its car silhouette painted over
-const gMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,uniforms:{t:{value:blank},ok:{value:0}},
- vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
- fragmentShader:`precision highp float;varying vec2 vUv;uniform sampler2D t;uniform float ok;
+const gMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,uniforms:Object.assign({t:{value:blank},ok:{value:0}},uni),
+ vertexShader:`varying vec2 vUv;varying vec3 vP;void main(){vUv=uv;vec4 w=modelMatrix*vec4(position,1.);vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+ fragmentShader:`precision highp float;varying vec2 vUv;varying vec3 vP;uniform sampler2D t;uniform float ok;${LOOK}
  void main(){vec2 px=vec2(vUv.x*632.,(1.-vUv.y)*720.);vec3 c=texture2D(t,vUv).rgb;
   vec2 q=(px-vec2(315.,352.))/68.;                     // metres from the car centre
-  float ell=length(q/vec2(3.9,4.5));float a=(1.-smoothstep(0.95,1.3,ell))*ok;
+  // the stitched picture has holes (the cameras' blind wedges); fill those from the four cameras themselves
+  float have=smoothstep(0.012,0.05,dot(c,vec3(.3333)))*ok;
+  vec4 cm=camsAt();
+  vec3 col=mix(cm.rgb,c,have);float cover=max(have,min(1.,cm.a*2.));
+  float ell=length(q/vec2(3.9,4.5));float a=(1.-smoothstep(0.95,1.3,ell))*cover;
   // the picture contains the car itself; paint it out so the 3D car stands on clean ground
   vec2 d=abs(q)-vec2(0.98,2.36);float box=1.-smoothstep(0.,0.25,max(d.x,d.y));
-  c=mix(c,vec3(0.05,0.052,0.056),box);
-  gl_FragColor=vec4(c,a);
+  col=mix(col,vec3(0.05,0.052,0.056),box);a=max(a,box*ok);
+  gl_FragColor=vec4(col,a);
   #include <colorspace_fragment>
  }`});
 const gnd=new THREE.Mesh(new THREE.PlaneGeometry(TW/PPM,TH/PPM),gMat);gnd.rotation.x=-Math.PI/2;
