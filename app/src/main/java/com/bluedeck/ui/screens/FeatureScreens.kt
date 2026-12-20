@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -91,6 +92,7 @@ fun LocationScreen(
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val location = status?.location
     val coord = location?.coord
+    val phone by rememberPhoneLocation()
     val hasFix = coord != null && !(coord.lat == 0.0 && coord.lon == 0.0)
 
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -146,6 +148,11 @@ fun LocationScreen(
                 Text("Facing $facing", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(20.dp))
+            val me = phone
+            if (hasFix && coord != null && me != null) {
+                CarCompass(me, coord.lat, coord.lon)
+                Spacer(Modifier.height(12.dp))
+            }
             if (hasFix && coord != null) {
                 ActionButton(
                     label = "Take me to the car", icon = Icons.Filled.Directions, primary = true,
@@ -204,11 +211,11 @@ fun LocationScreen(
             }
             when {
                 hasFix && coord != null && landscape -> Row(Modifier.fillMaxSize()) {
-                    CarMap(coord.lat, coord.lon, Modifier.weight(1f).fillMaxHeight())
+                    CarMap(coord.lat, coord.lon, phone, Modifier.weight(1f).fillMaxHeight())
                     panel(Modifier.width(360.dp).fillMaxHeight())
                 }
                 hasFix && coord != null -> Column(Modifier.fillMaxSize()) {
-                    CarMap(coord.lat, coord.lon, Modifier.fillMaxWidth().weight(1f))
+                    CarMap(coord.lat, coord.lon, phone, Modifier.fillMaxWidth().weight(1f))
                     Box(Modifier.fillMaxWidth().heightIn(max = 340.dp), contentAlignment = Alignment.TopCenter) {
                         panel(Modifier.widthIn(max = LocationMaxWidth).fillMaxWidth())
                     }
@@ -248,28 +255,13 @@ private fun rememberOffline(): Boolean {
     return offline
 }
 
-/**
- * Google map centred on the car, in a grey style that matches the app. The map only ever shows the
- * area being viewed; the car's identity (VIN, account) is never sent to Google.
- */
+/** The phone's own position while the screen is open: asked once, followed live, never sent anywhere. */
 @Composable
-private fun CarMap(lat: Double, lon: Double, modifier: Modifier = Modifier) {
+private fun rememberPhoneLocation(): androidx.compose.runtime.State<android.location.Location?> {
     val context = LocalContext.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    val markerColor = MaterialTheme.colorScheme.onSurface.toArgb()
-    val ring = MaterialTheme.colorScheme.background.toArgb()
-    val carPos = com.google.android.gms.maps.model.LatLng(lat, lon)
-    val camera = com.google.maps.android.compose.rememberCameraPositionState {
-        position = com.google.android.gms.maps.model.CameraPosition.fromLatLngZoom(carPos, 17f)
-    }
-    var mapLoaded by remember { mutableStateOf(false) }
-    // the camera follows the car if it moves, but never fights the user's own panning
-    LaunchedEffect(lat, lon) { if (mapLoaded) camera.animate(com.google.android.gms.maps.CameraUpdateFactory.newLatLng(carPos)) }
-    val offline = rememberOffline()
-    // The phone's own position, fetched only when the button is tapped. It stays on the device: it is
-    // drawn on the map and used for the distance, and is never sent anywhere.
-    var phone by remember { mutableStateOf<android.location.Location?>(null) }
+    val state = remember { mutableStateOf<android.location.Location?>(null) }
+    var phone by state
     fun hasPerm() = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
         android.content.pm.PackageManager.PERMISSION_GRANTED ||
         androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
@@ -306,6 +298,109 @@ private fun CarMap(lat: Double, lon: Double, modifier: Modifier = Modifier) {
         start()
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs); stop() }
     }
+    return state
+}
+
+/** Compass heading of the phone in degrees from true north (null without a usable sensor). */
+@Composable
+private fun rememberHeading(phone: android.location.Location?): Float? {
+    val context = LocalContext.current
+    var heading by remember { mutableStateOf<Float?>(null) }
+    val declination = remember(phone?.latitude?.let { (it * 10).toInt() }, phone?.longitude?.let { (it * 10).toInt() }) {
+        phone?.let { android.hardware.GeomagneticField(it.latitude.toFloat(), it.longitude.toFloat(), it.altitude.toFloat(), System.currentTimeMillis()).declination } ?: 0f
+    }
+    DisposableEffect(context, declination) {
+        val sm = context.getSystemService(android.content.Context.SENSOR_SERVICE) as android.hardware.SensorManager
+        val sensor = sm.getDefaultSensor(android.hardware.Sensor.TYPE_ROTATION_VECTOR)
+        val r = FloatArray(9); val r2 = FloatArray(9); val o = FloatArray(3)
+        var smooth: Float? = null
+        val l = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                android.hardware.SensorManager.getRotationMatrixFromVector(r, e.values)
+                // held upright (as when looking for a car) the camera axis is the way you face; flat, the top edge is
+                val upright = Math.abs(r[7]) > 0.7f
+                if (upright) android.hardware.SensorManager.remapCoordinateSystem(r, android.hardware.SensorManager.AXIS_X, android.hardware.SensorManager.AXIS_Z, r2)
+                android.hardware.SensorManager.getOrientation(if (upright) r2 else r, o)
+                val deg = ((Math.toDegrees(o[0].toDouble()).toFloat() + declination) + 360f) % 360f
+                val prev = smooth
+                // low-pass on the circle so the arrow doesn't jitter
+                val next = if (prev == null) deg else {
+                    var d = deg - prev; if (d > 180f) d -= 360f; if (d < -180f) d += 360f
+                    (prev + d * 0.2f + 360f) % 360f
+                }
+                smooth = next; heading = next
+            }
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) = Unit
+        }
+        if (sensor != null) sm.registerListener(l, sensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
+        onDispose { sm.unregisterListener(l) }
+    }
+    return heading
+}
+
+/** An arrow that points at the car from where you stand, with how far it is. */
+@Composable
+private fun CarCompass(phone: android.location.Location, lat: Double, lon: Double) {
+    val heading = rememberHeading(phone)
+    val res = FloatArray(2)
+    android.location.Location.distanceBetween(phone.latitude, phone.longitude, lat, lon, res)
+    val dist = res[0]
+    val bearing = (res[1] + 360f) % 360f
+    val rel = heading?.let { (bearing - it + 360f) % 360f }
+    val animRel by androidx.compose.animation.core.animateFloatAsState(
+        // take the short way round
+        targetValue = rel ?: 0f, animationSpec = androidx.compose.animation.core.tween(120), label = "arrow"
+    )
+    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                if (dist < 12f) Icon(Icons.Filled.DirectionsCar, null, modifier = Modifier.size(32.dp))
+                else Icon(
+                    Icons.Filled.Navigation,
+                    if (rel != null) "Car is ${compassName(bearing.toInt())} of you" else null,
+                    modifier = Modifier.size(40.dp).then(Modifier.graphicsLayer { rotationZ = if (rel != null) animRel else bearing })
+                )
+            }
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text(if (dist < 12f) "You're at the car" else distanceLabel(dist), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    when {
+                        dist < 12f -> "Within a few steps"
+                        rel == null -> "Towards ${compassName(bearing.toInt())} (no compass on this phone)"
+                        else -> "Turn until the arrow points up"
+                    },
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (phone.hasAccuracy() && phone.accuracy > 20f) {
+                    Text("Your position is rough here (±${distanceLabel(phone.accuracy)})", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Google map centred on the car, in a grey style that matches the app. The map only ever shows the
+ * area being viewed; the car's identity (VIN, account) is never sent to Google.
+ */
+@Composable
+private fun CarMap(lat: Double, lon: Double, phone: android.location.Location?, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val dark = androidx.compose.foundation.isSystemInDarkTheme()
+    val markerColor = MaterialTheme.colorScheme.onSurface.toArgb()
+    val ring = MaterialTheme.colorScheme.background.toArgb()
+    val carPos = com.google.android.gms.maps.model.LatLng(lat, lon)
+    val camera = com.google.maps.android.compose.rememberCameraPositionState {
+        position = com.google.android.gms.maps.model.CameraPosition.fromLatLngZoom(carPos, 17f)
+    }
+    var mapLoaded by remember { mutableStateOf(false) }
+    // the camera follows the car if it moves, but never fights the user's own panning
+    LaunchedEffect(lat, lon) { if (mapLoaded) camera.animate(com.google.android.gms.maps.CameraUpdateFactory.newLatLng(carPos)) }
+    val offline = rememberOffline()
+    // The phone's own position, fetched only when the button is tapped. It stays on the device: it is
+    // drawn on the map and used for the distance, and is never sent anywhere.
     val away = phone?.let { me -> FloatArray(1).also { android.location.Location.distanceBetween(me.latitude, me.longitude, lat, lon, it) }[0] }
     // Show both: once the phone's position is known, zoom to fit the two of them.
     val firstFix = phone != null
