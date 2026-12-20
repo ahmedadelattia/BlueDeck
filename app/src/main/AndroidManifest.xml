@@ -52,6 +52,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:theme="@style/Theme.BlueDeck.SplashScreen">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -237,7 +237,7 @@ fun HomeV2Screen(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.TopCenter
             ) {
-            LazyColumn(Modifier.widthIn(max = 560.dp).fillMaxHeight(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxHeight(), contentPadding = PaddingValues(bottom = 24.dp)) {
                 if (statusError != null && !isLoading) {
                     item {
                         StaleBanner(
@@ -701,7 +701,7 @@ internal fun HeroCar(
     val description = "${vehicle?.displayName ?: "Vehicle"} image." + if (onChoosePaint != null) " Long press to change paint." else ""
 
     androidx.compose.foundation.layout.BoxWithConstraints(
-        Modifier.fillMaxWidth().height(236.dp)
+        Modifier.fillMaxWidth().height(if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 280.dp else 236.dp)
             .then(if (onChoosePaint != null) Modifier.combinedClickable(onClick = {}, onLongClick = onChoosePaint) else Modifier),
         contentAlignment = Alignment.Center
     ) {

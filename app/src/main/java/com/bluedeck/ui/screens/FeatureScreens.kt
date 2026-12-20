@@ -88,8 +88,9 @@ fun LocationScreen(
     val lastStatus by vehicleViewModel.lastStatusRefresh.collectAsStateWithLifecycle(initialValue = 0L)
     val vehicle by vehicleViewModel.selectedVehicle.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
-        android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    // side by side in landscape and on wide screens (an unfolded foldable or a tablet)
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val landscape = cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE || cfg.screenWidthDp >= 600
     val location = status?.location
     val coord = location?.coord
     val phone by rememberPhoneLocation()
