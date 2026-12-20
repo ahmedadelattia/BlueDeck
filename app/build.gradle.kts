@@ -20,6 +20,7 @@ android {
         versionName = "1.13.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["MAPS_API_KEY"] = ""
     }
 
     // Prefer CI/shell env vars; fall back to local.properties for Android Studio.
@@ -30,6 +31,8 @@ android {
     fun signingProp(name: String): String? =
         System.getenv(name)?.takeIf { it.isNotBlank() }
             ?: localProps.getProperty(name)?.takeIf { it.isNotBlank() }
+
+    defaultConfig { manifestPlaceholders["MAPS_API_KEY"] = signingProp("MAPS_API_KEY") ?: "" }
 
     val releaseStoreFile = signingProp("KEYSTORE_FILE")
         ?.let { file(it) }
@@ -104,8 +107,9 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
-    // OpenStreetMap map for the Location screen (no API key)
-    implementation("org.osmdroid:osmdroid-android:6.1.20")
+    // Google Maps for the Location screen (key from MAPS_API_KEY in local.properties or the environment)
+    implementation("com.google.maps.android:maps-compose:6.2.1")
+    implementation("com.google.android.gms:play-services-maps:19.0.0")
 
     // Hilt DI
     implementation(libs.hilt.android)

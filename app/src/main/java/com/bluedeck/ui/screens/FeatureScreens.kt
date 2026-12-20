@@ -235,9 +235,8 @@ private fun rememberOffline(): Boolean {
 }
 
 /**
- * OpenStreetMap view centred on the car. Tiles come from tile.openstreetmap.org, which sees the map
- * area being viewed (not an account or VIN). The tiles are flattened to one grey ramp and inverted
- * for the dark theme so the map reads as part of the app instead of a second colour scheme.
+ * Google map centred on the car, in a grey style that matches the app. The map only ever shows the
+ * area being viewed; the car's identity (VIN, account) is never sent to Google.
  */
 @Composable
 private fun CarMap(lat: Double, lon: Double, modifier: Modifier = Modifier) {
@@ -246,30 +245,13 @@ private fun CarMap(lat: Double, lon: Double, modifier: Modifier = Modifier) {
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
     val markerColor = MaterialTheme.colorScheme.onSurface.toArgb()
     val ring = MaterialTheme.colorScheme.background.toArgb()
-    val mapView = remember {
-        val cfg = org.osmdroid.config.Configuration.getInstance()
-        cfg.userAgentValue = context.packageName
-        val base = java.io.File(context.cacheDir, "osmdroid").apply { mkdirs() }
-        cfg.osmdroidBasePath = base
-        cfg.osmdroidTileCache = java.io.File(base, "tiles").apply { mkdirs() }
-        org.osmdroid.views.MapView(context).apply {
-            setTileSource(org.osmdroid.tileprovider.tilesource.TileSourceFactory.MAPNIK)
-            setMultiTouchControls(true)
-            zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
-            controller.setZoom(17.0)
-        }
+    val carPos = com.google.android.gms.maps.model.LatLng(lat, lon)
+    val camera = com.google.maps.android.compose.rememberCameraPositionState {
+        position = com.google.android.gms.maps.model.CameraPosition.fromLatLngZoom(carPos, 17f)
     }
-    DisposableEffect(lifecycleOwner, mapView) {
-        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            when (e) {
-                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> mapView.onPause()
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(obs)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(obs); mapView.onDetach() }
-    }
+    var mapLoaded by remember { mutableStateOf(false) }
+    // the camera follows the car if it moves, but never fights the user's own panning
+    LaunchedEffect(lat, lon) { if (mapLoaded) camera.animate(com.google.android.gms.maps.CameraUpdateFactory.newLatLng(carPos)) }
     val offline = rememberOffline()
     // The phone's own position, fetched only when the button is tapped. It stays on the device: it is
     // drawn on the map and used for the distance, and is never sent anywhere.
@@ -317,57 +299,55 @@ private fun CarMap(lat: Double, lon: Double, modifier: Modifier = Modifier) {
         if (!firstFix) return@LaunchedEffect
         val me = phone ?: return@LaunchedEffect
         val d = away ?: return@LaunchedEffect
-        mapView.post {
-            if (d < 40f) { mapView.controller.setZoom(18.0); mapView.controller.setCenter(org.osmdroid.util.GeoPoint(lat, lon)) }
-            else mapView.zoomToBoundingBox(
-                org.osmdroid.util.BoundingBox.fromGeoPoints(listOf(org.osmdroid.util.GeoPoint(lat, lon), org.osmdroid.util.GeoPoint(me.latitude, me.longitude))),
-                true, (72 * context.resources.displayMetrics.density).toInt()
+        androidx.compose.runtime.snapshotFlow { mapLoaded }.first { it }
+        if (d < 40f) camera.animate(com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(carPos, 18f))
+        else camera.animate(
+            com.google.android.gms.maps.CameraUpdateFactory.newLatLngBounds(
+                com.google.android.gms.maps.model.LatLngBounds.builder().include(carPos)
+                    .include(com.google.android.gms.maps.model.LatLng(me.latitude, me.longitude)).build(),
+                (72 * context.resources.displayMetrics.density).toInt()
             )
-        }
+        )
     }
     val desc = "Map showing the car's last known position" + (away?.let { ", and you, ${distanceLabel(it)} away" } ?: "")
-    var centered by remember { mutableStateOf<org.osmdroid.util.GeoPoint?>(null) }
+    val dp = context.resources.displayMetrics.density
+    fun dotBitmap(sizeDp: Float, fill: Int, stroke: Int, strokeDp: Float): com.google.android.gms.maps.model.BitmapDescriptor {
+        val px = (sizeDp * dp).toInt()
+        val bmp = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+        val cv = android.graphics.Canvas(bmp)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        paint.color = stroke; cv.drawCircle(px / 2f, px / 2f, px / 2f, paint)
+        paint.color = fill; cv.drawCircle(px / 2f, px / 2f, px / 2f - strokeDp * dp, paint)
+        return com.google.android.gms.maps.model.BitmapDescriptorFactory.fromBitmap(bmp)
+    }
     Box(modifier.clipToBounds().semantics { contentDescription = desc }) {
-        AndroidView(
+        com.google.maps.android.compose.GoogleMap(
             modifier = Modifier.fillMaxSize(),
-            factory = { mapView },
-            update = { mv ->
-                mv.overlayManager.tilesOverlay.setColorFilter(mapTileFilter(dark))
-                val p = org.osmdroid.util.GeoPoint(lat, lon)
-                mv.overlays.removeAll { it is org.osmdroid.views.overlay.Marker }
-                val dp = context.resources.displayMetrics.density
-                val dot = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(markerColor)
-                    setStroke((3 * dp).toInt(), ring)
-                    setSize((26 * dp).toInt(), (26 * dp).toInt())
-                }
-                mv.overlays.add(org.osmdroid.views.overlay.Marker(mv).apply {
-                    position = p
-                    icon = dot
-                    setAnchor(org.osmdroid.views.overlay.Marker.ANCHOR_CENTER, org.osmdroid.views.overlay.Marker.ANCHOR_CENTER)
-                    setInfoWindow(null)
-                })
-                // you: a hollow ring, so the filled dot stays the car
-                phone?.let { me ->
-                    val ringDot = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.OVAL
-                        setColor(ring)
-                        setStroke((4 * dp).toInt(), markerColor)
-                        setSize((22 * dp).toInt(), (22 * dp).toInt())
-                    }
-                    mv.overlays.add(org.osmdroid.views.overlay.Marker(mv).apply {
-                        position = org.osmdroid.util.GeoPoint(me.latitude, me.longitude)
-                        icon = ringDot
-                        setAnchor(org.osmdroid.views.overlay.Marker.ANCHOR_CENTER, org.osmdroid.views.overlay.Marker.ANCHOR_CENTER)
-                        setInfoWindow(null)
-                    })
-                }
-                // only re-centre when the car moves, not every time something else changes
-                if (centered != p) { centered = p; mv.controller.setCenter(p) }
-                mv.invalidate()
+            cameraPositionState = camera,
+            properties = com.google.maps.android.compose.MapProperties(
+                mapStyleOptions = com.google.android.gms.maps.model.MapStyleOptions(if (dark) MAP_STYLE_DARK else MAP_STYLE_LIGHT)
+            ),
+            uiSettings = com.google.maps.android.compose.MapUiSettings(
+                zoomControlsEnabled = false, mapToolbarEnabled = false, myLocationButtonEnabled = false,
+                compassEnabled = false, rotationGesturesEnabled = false, tiltGesturesEnabled = false
+            ),
+            onMapLoaded = { mapLoaded = true }
+        ) {
+            // the car: a filled dot (the 3D car shrinks into it)
+            com.google.maps.android.compose.Marker(
+                state = com.google.maps.android.compose.MarkerState(carPos),
+                icon = remember(markerColor, ring) { dotBitmap(26f, markerColor, ring, 3f) },
+                anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f)
+            )
+            // you: a hollow ring
+            phone?.let { me ->
+                com.google.maps.android.compose.Marker(
+                    state = com.google.maps.android.compose.MarkerState(com.google.android.gms.maps.model.LatLng(me.latitude, me.longitude)),
+                    icon = remember(markerColor, ring) { dotBitmap(22f, ring, markerColor, 4f) },
+                    anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f)
+                )
             }
-        )
+        }
         // The 3D car arrives from the previous screen, turns to a bird's-eye view and shrinks into the
         // dot at the map's centre, then removes itself so the map gets every touch.
         var landed by remember { mutableStateOf(!com.bluedeck.ui.car3d.Car3DHost.ready) }
@@ -427,26 +407,25 @@ private fun CarMap(lat: Double, lon: Double, modifier: Modifier = Modifier) {
     }
 }
 
-/**
- * Greyscale the tiles; in dark theme also invert and stretch contrast so land sits near the app
- * background and roads and water read as lighter greys. Plain inversion of the colour tiles gave
- * orange fields and purple parks.
- */
-private fun mapTileFilter(dark: Boolean): android.graphics.ColorMatrixColorFilter {
-    val m = android.graphics.ColorMatrix()
-    m.setSaturation(if (dark) 0f else 0.25f)
-    if (dark) {
-        val k = 1.4f
-        val inv = android.graphics.ColorMatrix(floatArrayOf(
-            -k, 0f, 0f, 0f, 255f * k - 8f,
-            0f, -k, 0f, 0f, 255f * k - 8f,
-            0f, 0f, -k, 0f, 255f * k - 8f,
-            0f, 0f, 0f, 1f, 0f
-        ))
-        m.postConcat(inv)
-    }
-    return android.graphics.ColorMatrixColorFilter(m)
-}
+private const val MAP_STYLE_DARK = """[
+ {"elementType":"geometry","stylers":[{"color":"#17181b"}]},
+ {"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
+ {"elementType":"labels.text.fill","stylers":[{"color":"#8d9097"}]},
+ {"elementType":"labels.text.stroke","stylers":[{"color":"#17181b"}]},
+ {"featureType":"administrative","elementType":"geometry","stylers":[{"color":"#2a2c31"}]},
+ {"featureType":"poi","elementType":"geometry","stylers":[{"color":"#1c1d21"}]},
+ {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1c1e22"}]},
+ {"featureType":"road","elementType":"geometry","stylers":[{"color":"#2c2e33"}]},
+ {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#3a3c42"}]},
+ {"featureType":"transit","stylers":[{"visibility":"off"}]},
+ {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0f1012"}]}
+]"""
+
+private const val MAP_STYLE_LIGHT = """[
+ {"stylers":[{"saturation":-85}]},
+ {"elementType":"labels.icon","stylers":[{"visibility":"off"}]},
+ {"featureType":"transit","stylers":[{"visibility":"off"}]}
+]"""
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
