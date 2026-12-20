@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Surround 360</title>
+<style>html,body{margin:0;height:100%;background:#0F1012;overflow:hidden;touch-action:none}canvas{display:block}</style>
+<script>
+{const h=location.hostname,local=/^(127\.0\.0\.1|localhost)$/.test(h),app=h==='appassets.androidplatform.net';
+const base=app?'./three/':local?'../../node_modules/three/':'https://cdn.jsdelivr.net/npm/three@0.170.0/';
+const s=document.createElement('script');s.type='importmap';
+s.textContent=JSON.stringify({imports:{three:base+'build/three.module.js','three/addons/':base+'examples/jsm/'}});
+document.currentScript.after(s);}
+</script></head><body>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+const Q=new URLSearchParams(location.search),D2R=Math.PI/180;
+const R=new THREE.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:Q.has('shot')});R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);
+R.toneMapping=THREE.ACESFilmicToneMapping;document.body.appendChild(R.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x0F1012);
+scene.environment=new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(),0.04).texture;
+const cam=new THREE.PerspectiveCamera(34,innerWidth/innerHeight,0.1,200);
+const ctl=new OrbitControls(cam,R.domElement);ctl.enableDamping=true;ctl.enablePan=false;ctl.minDistance=5;ctl.maxDistance=16;ctl.maxPolarAngle=88*D2R;ctl.minPolarAngle=8*D2R;ctl.target.set(0,0.6,0);
+function look(az,el,d){cam.position.set(d*Math.cos(el*D2R)*Math.sin(az*D2R),d*Math.sin(el*D2R),d*Math.cos(el*D2R)*Math.cos(az*D2R));ctl.update();}
+look(+Q.get('az')||35,+Q.get('el')||30,+Q.get('d')||10.5);
+// ---- what the cameras look like (assumed lens: equidistant fisheye, ~190 degrees)
+const PPM=68,TW=632,TH=720,TCX=315,TCY=352;          // top-down image: pixels per metre, car centre
+// pos, yaw (0 = +z nose, 90 = +x driver side), pitch down, fisheye focal px/rad, image centre
+const CAMS={
+ front:{p:[0,0.62,2.30],yaw:0,pitch:22,f:262,c:[480,356]},
+ rear :{p:[0,0.95,-2.35],yaw:180,pitch:28,f:262,c:[480,356]},
+ left :{p:[0.98,1.0,0.55],yaw:90,pitch:38,f:262,c:[480,356]},
+ right:{p:[-0.98,1.0,0.55],yaw:-90,pitch:38,f:262,c:[480,356]}};
+const names=['front','rear','left','right'],tex={};
+const blank=new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1);blank.needsUpdate=true;
+const loader=new THREE.TextureLoader();
+const uni={tF:{value:blank},tR:{value:blank},tL:{value:blank},tRt:{value:blank},has:{value:new THREE.Vector4(0,0,0,0)},
+  cp:{value:names.map(n=>new THREE.Vector3(...CAMS[n].p))},fw:{value:[]},rt:{value:[]},up:{value:[]},
+  fo:{value:names.map(n=>CAMS[n].f)},ce:{value:names.map(n=>new THREE.Vector2(...CAMS[n].c))},ts:{value:new THREE.Vector2(960,720)}};
+function basis(c){const y=c.yaw*D2R,p=c.pitch*D2R;
+  const fw=new THREE.Vector3(Math.sin(y)*Math.cos(p),-Math.sin(p),Math.cos(y)*Math.cos(p));
+  const rt=new THREE.Vector3(Math.cos(y),0,-Math.sin(y));       // to the camera's right
+  const up=new THREE.Vector3().crossVectors(rt,fw).multiplyScalar(-1).normalize();return [fw,rt,up];}
+names.forEach(n=>{const [a,b,c]=basis(CAMS[n]);uni.fw.value.push(a);uni.rt.value.push(b);uni.up.value.push(c);});
+// ---- the standing walls: each pixel of a wall looks up the fisheye cameras that can see it
+const wallMat=new THREE.ShaderMaterial({transparent:true,side:THREE.BackSide,depthWrite:false,uniforms:uni,
+ vertexShader:`varying vec3 vP;void main(){vec4 w=modelMatrix*vec4(position,1.);vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+ fragmentShader:`precision highp float;varying vec3 vP;uniform sampler2D tF,tR,tL,tRt;uniform vec4 has;
+ uniform vec3 cp[4],fw[4],rt[4],up[4];uniform float fo[4];uniform vec2 ce[4],ts;
+ vec4 look(int i,sampler2D t){vec3 d=normalize(vP-cp[i]);float z=dot(d,fw[i]);float th=acos(clamp(z,-1.,1.));
+  float ph=atan(dot(d,up[i]),dot(d,rt[i]));float r=fo[i]*th;vec2 px=ce[i]+vec2(cos(ph),-sin(ph))*r;
+  vec2 uv=vec2(px.x/ts.x,1.-px.y/ts.y);
+  float inCircle=1.-smoothstep(0.86,0.99,length((px-ce[i])/vec2(470.,352.)));
+  float az=smoothstep(0.2,0.85,dot(normalize(d.xz),normalize(fw[i].xz)));
+  float w=inCircle*az*step(th,1.75);return vec4(texture2D(t,uv).rgb,w);}
+ void main(){vec4 a=look(0,tF)*has.x,b=look(1,tR)*has.y,c=look(2,tL)*has.z,e=look(3,tRt)*has.w;
+  float ws=a.a+b.a+c.a+e.a;vec3 col=(a.rgb*a.a+b.rgb*b.a+c.rgb*c.a+e.rgb*e.a)/max(ws,1e-3);
+  float fade=1.-smoothstep(1.3,3.6,vP.y);float edge=smoothstep(0.0,0.25,vP.y);
+  gl_FragColor=vec4(col,min(1.,ws*2.)*fade*edge);
+  #include <colorspace_fragment>
+ }`});
+const RX=3.9,RZ=4.5,H=3.8;
+const wall=new THREE.Mesh(new THREE.CylinderGeometry(1,1,H,96,1,true),wallMat);wall.scale.set(RX,1,RZ);wall.position.y=H/2;wall.renderOrder=2;scene.add(wall);
+// ---- ground: the car's own stitched top-down picture, faded out at the edges, its car silhouette painted over
+const gMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,uniforms:{t:{value:blank},ok:{value:0}},
+ vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+ fragmentShader:`precision highp float;varying vec2 vUv;uniform sampler2D t;uniform float ok;
+ void main(){vec2 px=vec2(vUv.x*632.,(1.-vUv.y)*720.);vec3 c=texture2D(t,vUv).rgb;
+  vec2 q=(px-vec2(315.,352.))/68.;                     // metres from the car centre
+  float ell=length(q/vec2(3.9,4.5));float a=(1.-smoothstep(0.95,1.3,ell))*ok;
+  // the picture contains the car itself; paint it out so the 3D car stands on clean ground
+  vec2 d=abs(q)-vec2(0.98,2.36);float box=1.-smoothstep(0.,0.25,max(d.x,d.y));
+  c=mix(c,vec3(0.05,0.052,0.056),box);
+  gl_FragColor=vec4(c,a);
+  #include <colorspace_fragment>
+ }`});
+const gnd=new THREE.Mesh(new THREE.PlaneGeometry(TW/PPM,TH/PPM),gMat);gnd.rotation.x=-Math.PI/2;
+gnd.position.set(((TW/2)-TCX)/PPM,0.01,((TH/2)-TCY)/PPM);gnd.renderOrder=1;scene.add(gnd);
+// ---- the car
+scene.add(new THREE.AmbientLight(0xffffff,0.35));const L=new THREE.DirectionalLight(0xffffff,1.1);L.position.set(3,6,4);scene.add(L);
+const PAINT=[];
+new GLTFLoader().load(Q.get('model')||'../cut_gray.glb',g=>{
+  const box=new THREE.Box3().setFromObject(g.scene),c=box.getCenter(new THREE.Vector3());g.scene.position.set(-c.x,-box.min.y,-c.z);
+  g.scene.traverse(o=>{if(o.isMesh&&/__Object_0$/.test(o.name)&&!/^int_|_in__|_pocket/.test(o.name))PAINT.push(o.material);});
+  scene.add(g.scene);if(Q.get('paint'))setPaint(Q.get('paint'));ready();});
+function setPaint(h){for(const m of PAINT)m.color.set(h);}
+function load(url,cb){loader.load(url,t=>{t.colorSpace=THREE.SRGBColorSpace;t.minFilter=THREE.LinearFilter;t.generateMipmaps=false;cb(t);});}
+let nready=0;function ready(){if(++nready>=2)window.DONE=true;}
+function setImages(o){let pending=0;const done=()=>{if(--pending<=0)window.DONE2=true;};
+  const put=(k,url,cb)=>{if(!url)return;pending++;load(url,t=>{cb(t);done();});};
+  put('top',o.top,t=>{gMat.uniforms.t.value=t;gMat.uniforms.ok.value=1;});
+  put('front',o.front,t=>{uni.tF.value=t;uni.has.value.x=1;});put('rear',o.rear,t=>{uni.tR.value=t;uni.has.value.y=1;});
+  put('left',o.left,t=>{uni.tL.value=t;uni.has.value.z=1;});put('right',o.right,t=>{uni.tRt.value=t;uni.has.value.w=1;});
+  if(!pending)window.DONE2=true;}
+window.s360={setImages,setPaint,look,CAMS,uni,rebuild(){names.forEach((n,i)=>{const [a,b,c]=basis(CAMS[n]);uni.fw.value[i].copy(a);uni.rt.value[i].copy(b);uni.up.value[i].copy(c);uni.cp.value[i].set(...CAMS[n].p);uni.fo.value[i]=CAMS[n].f;});}};
+ready();
+addEventListener('resize',()=>{R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();});
+R.setAnimationLoop(()=>{ctl.update();R.render(scene,cam);});
+</script></body></html>

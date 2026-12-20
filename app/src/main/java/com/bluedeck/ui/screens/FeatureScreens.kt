@@ -893,6 +893,14 @@ fun SurroundViewScreen(
                 val snap = snapshot
                 if (snap != null && got) SurroundImages(snap) else SurroundCabin(vehicle = vehicle, live = false)
                 Spacer(Modifier.height(16.dp))
+                var show360 by remember { mutableStateOf(false) }
+                if (got && snap != null) {
+                    val ctx = LocalContext.current
+                    val paint = remember(vehicle) { resolvePaint(vehicle, PaintPrefs.get(ctx, vehicle?.vin)) }
+                    ActionButton(label = "360° view", icon = Icons.Filled.ViewInAr, primary = true, onClick = { show360 = true })
+                    Spacer(Modifier.height(8.dp))
+                    if (show360) Surround360(snap, paint, onClose = { show360 = false })
+                }
                 ActionButton(
                     label = if (failed) "Try again" else if (got) "Take a new snapshot" else "Take snapshot",
                     icon = Icons.Filled.CameraAlt, primary = false,
