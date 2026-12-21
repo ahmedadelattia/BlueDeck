@@ -31,6 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.SideEffect
 import com.bluedeck.data.models.SurroundViewSnapshot
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -72,10 +75,14 @@ fun Surround360(snap: SurroundViewSnapshot, paint: Int?, onClose: () -> Unit) {
     }
     DisposableEffect(Unit) { onDispose { page?.destroy() } }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // the dialog's own window must be hardware accelerated or the WebGL picture is never shown
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { dialogWindow?.addFlags(android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED) }
         Box(Modifier.fillMaxSize().background(Color(0xFF0F1012))) {
             AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
                 WebView(ctx).apply {
                     setBackgroundColor(android.graphics.Color.parseColor("#0F1012"))
+                    setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                     settings.javaScriptEnabled = true
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false

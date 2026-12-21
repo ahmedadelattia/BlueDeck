@@ -27,6 +27,10 @@ window.__started=1;dlog('module started');
 const Q=new URLSearchParams(location.search),D2R=Math.PI/180;
 const R=new THREE.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:Q.has('shot')});R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);
 R.toneMapping=THREE.ACESFilmicToneMapping;R.debug.onShaderError=(gl,prog,vs,fs)=>dlog('SHADER '+(gl.getProgramInfoLog(prog)||'')+' '+(gl.getShaderInfoLog(fs)||'').slice(0,700));{const g=R.getContext();dlog('GL '+g.getParameter(g.VERSION)+' tex '+R.capabilities.maxTextureSize)}document.body.appendChild(R.domElement);
+// Some Android WebViews draw the DOM but never show a WebGL canvas that lives in a dialog window.
+// The picture is therefore also copied onto a plain 2D canvas underneath, and the WebGL canvas itself is made invisible (it still takes the touches).
+const V2=document.createElement('canvas');V2.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;display:block';document.body.insertBefore(V2,R.domElement);const C2=V2.getContext('2d');
+R.domElement.style.cssText+=';position:fixed;left:0;top:0;opacity:0.01';
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x301048);
 try{scene.environment=new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(),0.04).texture;dlog('env ok')}catch(e){dlog('ENV FAIL '+e.message)}
 const cam=new THREE.PerspectiveCamera(34,innerWidth/innerHeight,0.1,200);
@@ -117,5 +121,5 @@ function setImages(o){dlog('images '+['top','front','rear','left','right'].filte
 window.s360={setImages,setPaint,look,CAMS,uni,rebuild(){names.forEach((n,i)=>{const [a,b,c]=basis(CAMS[n]);uni.fw.value[i].copy(a);uni.rt.value[i].copy(b);uni.up.value[i].copy(c);uni.cp.value[i].set(...CAMS[n].p);uni.fo.value[i]=CAMS[n].f;uni.ck.value[i]=CAMS[n].k||0;uni.ce.value[i].set(...CAMS[n].c);});}};
 ready();
 addEventListener('resize',()=>{R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();});
-let fr=0,bad=0;R.setAnimationLoop(()=>{try{ctl.update();R.render(scene,cam);if(++fr===120||fr===300){const g=R.getContext(),w=g.drawingBufferWidth,h=g.drawingBufferHeight,px=new Uint8Array(4),o=[];for(const [fx,fy] of [[.5,.5],[.5,.3],[.5,.7],[.2,.5],[.8,.5]]){g.readPixels(Math.floor(w*fx),Math.floor(h*fy),1,1,g.RGBA,g.UNSIGNED_BYTE,px);o.push(px[0]+','+px[1]+','+px[2])}dlog('f'+fr+' buf '+w+'x'+h+' calls '+R.info.render.calls+' tris '+R.info.render.triangles+' cam '+cam.position.toArray().map(v=>v.toFixed(1))+' px '+o.join(' | ')+' err '+g.getError())}}catch(e){if(!bad++)dlog('RENDER FAIL '+e.message)}});
+let fr=0,bad=0;R.setAnimationLoop(()=>{try{ctl.update();R.render(scene,cam);{const W=R.domElement.width,H=R.domElement.height;if(V2.width!==W||V2.height!==H){V2.width=W;V2.height=H}C2.drawImage(R.domElement,0,0)}if(++fr===120||fr===300){const g=R.getContext(),w=g.drawingBufferWidth,h=g.drawingBufferHeight,px=new Uint8Array(4),o=[];for(const [fx,fy] of [[.5,.5],[.5,.3],[.5,.7],[.2,.5],[.8,.5]]){g.readPixels(Math.floor(w*fx),Math.floor(h*fy),1,1,g.RGBA,g.UNSIGNED_BYTE,px);o.push(px[0]+','+px[1]+','+px[2])}dlog('f'+fr+' buf '+w+'x'+h+' calls '+R.info.render.calls+' tris '+R.info.render.triangles+' cam '+cam.position.toArray().map(v=>v.toFixed(1))+' px '+o.join(' | ')+' err '+g.getError())}}catch(e){if(!bad++)dlog('RENDER FAIL '+e.message)}});
 </script></body></html>
