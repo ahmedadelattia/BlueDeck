@@ -466,6 +466,18 @@ fun SettingsScreen(
                     checked = chargeAlertIdle,
                     onChecked = { viewModel.setChargeAlertIdle(it) }
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                var liveCharge by remember { mutableStateOf(com.bluedeck.data.insights.InsightsPrefs.liveChargeEnabled(context)) }
+                SwitchRow(
+                    label = "Live charging notification",
+                    hint = "Progress, power and time to your limit, with a Stop charging button",
+                    checked = liveCharge,
+                    onChecked = {
+                        liveCharge = it
+                        com.bluedeck.data.insights.InsightsPrefs.setLiveChargeEnabled(context, it)
+                        if (!it) com.bluedeck.automation.LiveChargeNotification.cancel(context)
+                    }
+                )
                 Text(
                     "BlueDeck reads Hyundai's copy of the car's status every 5 minutes while charging, so alerts can lag by a few minutes. It never wakes the car to check.",
                     style = MaterialTheme.typography.bodyMedium,

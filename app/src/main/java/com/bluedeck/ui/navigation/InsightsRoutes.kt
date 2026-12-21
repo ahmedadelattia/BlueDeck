@@ -11,6 +11,7 @@ fun NavGraphBuilder.insightsGraph(nav: NavController, vehicleViewModel: VehicleV
     val back = { nav.popBackStack(); Unit }
     carComposable("insights") { InsightsHubScreen(onBack = back, onOpen = { nav.navigate(it) }) }
     carComposable("trips") { TripsScreen(vehicleViewModel, back) }
+    carComposable("departure") { DepartureScreen(back) }
     carComposable("parked") { ParkedBatteryScreen(back) }
     carComposable("battery_health") { BatteryHealthScreen(back) }
     carComposable("places") { PlacesScreen(vehicleViewModel, back) }

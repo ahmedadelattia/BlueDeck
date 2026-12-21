@@ -29,6 +29,7 @@ class BlueDeckApp : Application(), Configuration.Provider {
         ObdRetentionWorker.schedule(applicationContext)
         com.bluedeck.data.poll.StatusPollWorker.ensureScheduled(applicationContext)
         com.bluedeck.automation.AppShortcuts.publish(applicationContext)
+        com.bluedeck.automation.DepartureWorker.schedule(applicationContext)
     }
 
     private fun startWalkAwayMonitorIfEnabled() {
