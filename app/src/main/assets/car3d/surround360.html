@@ -10,8 +10,8 @@ s.textContent=JSON.stringify({imports:{three:base+'build/three.module.js','three
 document.currentScript.after(s);}
 </script></head><body>
 <script>
-{const D=document.createElement('pre');D.id='dbg';D.style.cssText='position:fixed;left:8px;right:8px;bottom:8px;margin:0;max-height:45%;overflow:hidden;color:#9fe;font:10px/1.3 monospace;white-space:pre-wrap;pointer-events:none;z-index:9;text-shadow:0 0 2px #000';document.body.appendChild(D);
-window.dlog=s=>{D.textContent+=s+'\n';D.scrollTop=D.scrollHeight};
+{const DBGON=/[?&]debug/.test(location.search);const D=document.createElement('pre');D.id='dbg';D.style.cssText='position:fixed;left:8px;right:8px;bottom:8px;margin:0;max-height:45%;overflow:hidden;color:#9fe;font:10px/1.3 monospace;white-space:pre-wrap;pointer-events:none;z-index:9;text-shadow:0 0 2px #000';document.body.appendChild(D);
+window.dlog=DBGON?(s=>{D.textContent+=s+'\n';D.scrollTop=D.scrollHeight}):(()=>{});if(!DBGON)D.remove();
 addEventListener('error',e=>dlog('ERR '+e.message+' @'+e.lineno));addEventListener('unhandledrejection',e=>dlog('REJ '+(e.reason&&e.reason.message||e.reason)));
 document.addEventListener('error',e=>{if(e.target&&(e.target.src||e.target.href))dlog('LOAD FAIL '+(e.target.src||e.target.href))},true);
 const ce=console.error;console.error=(...a)=>{dlog('CE '+a.map(String).join(' ').slice(0,700));ce.apply(console,a)};
@@ -31,12 +31,12 @@ R.toneMapping=THREE.ACESFilmicToneMapping;R.debug.onShaderError=(gl,prog,vs,fs)=
 // The picture is therefore also copied onto a plain 2D canvas underneath, and the WebGL canvas itself is made invisible (it still takes the touches).
 const V2=document.createElement('canvas');V2.style.cssText='position:fixed;left:0;top:0;width:100%;height:100%;display:block';document.body.insertBefore(V2,R.domElement);const C2=V2.getContext('2d');
 R.domElement.style.cssText+=';position:fixed;left:0;top:0;opacity:0.01';
-const scene=new THREE.Scene();scene.background=new THREE.Color(0x301048);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x0F1012);
 try{scene.environment=new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(),0.04).texture;dlog('env ok')}catch(e){dlog('ENV FAIL '+e.message)}
 const cam=new THREE.PerspectiveCamera(34,innerWidth/innerHeight,0.1,200);
-const ctl=new OrbitControls(cam,R.domElement);ctl.enableDamping=true;ctl.enablePan=false;ctl.minDistance=5;ctl.maxDistance=16;ctl.maxPolarAngle=88*D2R;ctl.minPolarAngle=8*D2R;ctl.target.set(0,0.6,0);
+const ctl=new OrbitControls(cam,R.domElement);ctl.enableDamping=true;ctl.enablePan=false;ctl.minDistance=5;ctl.maxDistance=24;ctl.maxPolarAngle=88*D2R;ctl.minPolarAngle=8*D2R;ctl.target.set(0,0.6,0);
 function look(az,el,d){cam.position.set(d*Math.cos(el*D2R)*Math.sin(az*D2R),d*Math.sin(el*D2R),d*Math.cos(el*D2R)*Math.cos(az*D2R));ctl.update();}
-look(+Q.get('az')||35,+Q.get('el')||30,+Q.get('d')||10.5);
+look(+Q.get('az')||35,+Q.get('el')||30,+Q.get('d')||(innerWidth<innerHeight?15:10.5));
 // ---- what the cameras look like (assumed lens: equidistant fisheye, ~190 degrees)
 const PPM=68,TW=632,TH=720,TCX=315,TCY=352;          // top-down image: pixels per metre, car centre
 // pos, yaw (0 = +z nose, 90 = +x driver side), pitch down, fisheye focal px/rad, image centre
@@ -108,6 +108,7 @@ const PAINT=[];
 new GLTFLoader().load(Q.get('model')||'../cut_gray.glb',g=>{
   const box=new THREE.Box3().setFromObject(g.scene),c=box.getCenter(new THREE.Vector3());g.scene.position.set(-c.x,-box.min.y,-c.z);
   g.scene.traverse(o=>{if(o.isMesh&&/__Object_0$/.test(o.name)&&!/^int_|_in__|_pocket/.test(o.name))PAINT.push(o.material);});
+  g.scene.traverse(o=>{if(o.isMesh)for(const m of [].concat(o.material))if(m.transparent){m.transparent=false;m.opacity=1;m.depthWrite=true;m.alphaTest=0;m.needsUpdate=true;}});   // glass and roof stay solid
   scene.add(g.scene);dlog('car ok');if(Q.get('paint'))setPaint(Q.get('paint'));ready();},undefined,e=>dlog('CAR LOAD FAIL '+(e&&e.message||e)));
 function setPaint(h){for(const m of PAINT)m.color.set(h);}
 function load(url,cb){loader.load(url,t=>{t.colorSpace=THREE.SRGBColorSpace;t.minFilter=THREE.LinearFilter;t.generateMipmaps=false;cb(t);},undefined,()=>dlog('IMAGE FAIL '+url.slice(0,40)));}
