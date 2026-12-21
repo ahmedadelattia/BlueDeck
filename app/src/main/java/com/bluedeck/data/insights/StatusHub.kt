@@ -23,5 +23,6 @@ object StatusHub {
         runCatching { LiveChargeNotification.update(app, status) }
         runCatching { TripSync.maybeSync(app, repository, vehicle, status) }
         runCatching { com.bluedeck.tiles.ChargeTileService.requestRefresh(app) }
+        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AbrpSender.send(app, status) } }
     }
 }

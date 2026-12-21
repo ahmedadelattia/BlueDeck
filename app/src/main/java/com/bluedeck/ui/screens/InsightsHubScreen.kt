@@ -22,7 +22,8 @@ fun InsightsHubScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     Triple(Icons.Filled.BatteryAlert, "Parked battery" to "12V level and drain while parked", "parked"),
                     Triple(Icons.Filled.MonitorHeart, "Battery health" to "State of health and projected range", "battery_health"),
                     Triple(Icons.Filled.Place, "Places" to "Home, work and movement alerts", "places"),
-                    Triple(Icons.Filled.Schedule, "Departure" to "Warm the car before you leave", "departure")
+                    Triple(Icons.Filled.Schedule, "Departure" to "Warm the car before you leave", "departure"),
+                    Triple(Icons.Filled.IosShare, "Export and route planner" to "CSV, JSON and optional ABRP", "export")
                 )
                 rows.forEachIndexed { i, (icon, text, route) ->
                     if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
