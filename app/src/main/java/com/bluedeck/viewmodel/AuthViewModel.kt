@@ -13,6 +13,8 @@ import com.bluedeck.data.repository.VehicleRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class LoginUiState(
@@ -297,6 +299,12 @@ class AuthViewModel @Inject constructor(
     fun logout(clearSavedCredentials: Boolean = false) {
         viewModelScope.launch {
             repository.logout(requirePassword = true)
+            // Signing out removes what this account left on the phone: camera snapshots and the trip, charge and location history.
+            withContext(Dispatchers.IO) {
+                val app = preferencesManager.appContext()
+                runCatching { java.io.File(app.filesDir, "surround").deleteRecursively() }
+                runCatching { com.bluedeck.data.insights.InsightsDb.get(app).clearAllTables() }
+            }
             if (clearSavedCredentials) {
                 secureCredentialsManager.clearSavedCredentials()
                 savedCredentialsAvailable.value = false

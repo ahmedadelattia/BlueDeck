@@ -147,6 +147,15 @@ class VehicleViewModel @Inject constructor(
     private val _surroundViewSnapshot = MutableStateFlow<SurroundViewSnapshot?>(null)
     val surroundViewSnapshot: StateFlow<SurroundViewSnapshot?> = _surroundViewSnapshot.asStateFlow()
 
+    init {
+        // Signing out drops whatever the cameras showed: it must not appear for the next account.
+        viewModelScope.launch {
+            preferencesManager.isLoggedIn.collect { loggedIn ->
+                if (loggedIn == false) { _surroundViewSnapshot.value = null; _surroundHistory.value = emptyList() }
+            }
+        }
+    }
+
     private val _featureNotice = MutableStateFlow<FeatureNotice?>(null)
     val featureNotice: StateFlow<FeatureNotice?> = _featureNotice.asStateFlow()
 
@@ -269,7 +278,11 @@ class VehicleViewModel @Inject constructor(
     }
 
     fun selectVehicle(vehicle: Vehicle) {
-        if (_selectedVehicle.value?.vin != vehicle.vin) { _lastLocationFetch.value = 0L; _locationError.value = null }
+        if (_selectedVehicle.value?.vin != vehicle.vin) {
+            _lastLocationFetch.value = 0L; _locationError.value = null
+            // Another car: its cameras are not this car's. Clear, then loadSurroundCache() reads the right folder.
+            _surroundViewSnapshot.value = null; _surroundHistory.value = emptyList()
+        }
         _selectedVehicle.value = repository.mergeSeatConfigurations(vehicle)
         viewModelScope.launch {
             preferencesManager.setSelectedVin(vehicle.vin)

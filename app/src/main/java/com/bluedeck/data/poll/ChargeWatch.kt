@@ -22,10 +22,17 @@ object ChargeWatch {
         val plugged = ev.batteryPlugin != 0
         val charging = ev.batteryCharge || (ev.chargingPowerKw ?: 0.0) > 0.0
         val state = when { charging -> "charging"; plugged -> "plugged"; else -> "none" }
+        // Note the limit while charging, so a later "unplugged before the limit" alert uses the right one.
+        if (charging) {
+            (if (ev.batteryPlugin == 1) ev.dcChargeTarget else ev.acChargeTarget)?.let { rememberLimit(context, it) }
+        }
         val previous = preferences.swapChargeState(state)
         if (previous != null && previous != state) {
             val soc = ev.batteryStatus
-            val limit = (if (ev.batteryPlugin == 1) ev.dcChargeTarget else ev.acChargeTarget) ?: ev.acChargeTarget ?: ev.dcChargeTarget
+            val limitNow = (if (ev.batteryPlugin == 1) ev.dcChargeTarget else ev.acChargeTarget) ?: ev.acChargeTarget ?: ev.dcChargeTarget
+            // After unplugging, the plug type reads 0 and would pick the AC target even if it was a DC session:
+            // use the limit that was in force while it charged.
+            val limit = if (previous == "charging" && !plugged) rememberedLimit(context) ?: limitNow else limitNow
             when {
                 state == "charging" && preferences.chargeAlertStart.first() -> {
                     val left = ev.remainChargeTime.firstOrNull()?.time?.takeIf { it.value > 0 }
@@ -54,6 +61,10 @@ object ChargeWatch {
         }
         return if (charging) CHARGING_POLL_MINUTES else null
     }
+
+    private fun limitPrefs(context: Context) = context.applicationContext.getSharedPreferences("bluedeck_chargewatch", Context.MODE_PRIVATE)
+    private fun rememberLimit(context: Context, limit: Int) = limitPrefs(context).edit().putInt("limit", limit).apply()
+    private fun rememberedLimit(context: Context): Int? = limitPrefs(context).getInt("limit", -1).takeIf { it > 0 }
 
     private fun minutesLabel(m: Int) = if (m < 60) "$m min" else "${m / 60} h ${m % 60} min"
 }
