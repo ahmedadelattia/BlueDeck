@@ -71,6 +71,35 @@ class MainActivity : FragmentActivity() {
         intent.getStringExtra(EXTRA_ROUTE)?.let { pendingRoute.value = it }
     }
 
+    override fun onPause() {
+        com.bluedeck.ui.car3d.Car3DHost.setActive(false)
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        com.bluedeck.ui.car3d.Car3DHost.setActive(true)
+    }
+
+    override fun onDestroy() {
+        // The shared 3D WebView sits in this activity's window: take it out so the destroyed activity isn't kept alive.
+        com.bluedeck.ui.car3d.Car3DHost.onActivityDestroyed(this, isFinishing)
+        super.onDestroy()
+    }
+
+    private val notificationPermission = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { }
+
+    /** Asks once, the first time the signed-in app is open, so alerts and lock results can be delivered. */
+    private fun askForNotificationsOnce() {
+        if (!com.bluedeck.automation.NotificationAccess.canAsk(this)) return
+        val prefs = getSharedPreferences("bluedeck_prompts", MODE_PRIVATE)
+        if (prefs.getBoolean("asked_notifications", false)) return
+        prefs.edit().putBoolean("asked_notifications", true).apply()
+        notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -115,6 +144,11 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
+            LaunchedEffect(isLoggedIn, biometricUnlocked) {
+                val unlocked = !shouldPromptOnAppOpen || biometricUnlocked || persistedBiometricSessionActive
+                if (isLoggedIn == true && unlocked) askForNotificationsOnce()
+            }
+
             splashScreen.setKeepOnScreenCondition {
                 isLoggedIn == null || (isLoggedIn == true && shouldPromptOnAppOpen && !biometricGateReady)
             }
@@ -132,7 +166,14 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            DisposableEffect(isLoggedIn, shouldPromptOnAppOpen, biometricUnlocked, persistedBiometricSessionActive, biometricWindowMs, biometricEnabled) {
+            // One observer for the activity's whole life. Re-registering it when a value changes would replay ON_START
+            // and refresh again, so it reads the latest values through these instead.
+            val isLoggedInNow by androidx.compose.runtime.rememberUpdatedState(isLoggedIn)
+            val shouldPromptOnAppOpenNow by androidx.compose.runtime.rememberUpdatedState(shouldPromptOnAppOpen)
+            val persistedBiometricSessionActiveNow by androidx.compose.runtime.rememberUpdatedState(persistedBiometricSessionActive)
+            val biometricWindowMsNow by androidx.compose.runtime.rememberUpdatedState(biometricWindowMs)
+            val biometricEnabledNow by androidx.compose.runtime.rememberUpdatedState(biometricEnabled)
+            DisposableEffect(Unit) {
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
                         Lifecycle.Event.ON_STOP -> {
@@ -145,18 +186,18 @@ class MainActivity : FragmentActivity() {
                             val unlockAge = if (lastBiometricUnlockAt > 0L) now - lastBiometricUnlockAt else 0L
 
                             if (
-                                biometricEnabled &&
+                                biometricEnabledNow &&
                                 biometricUnlocked &&
                                 backgroundedAt > 0L &&
-                                shouldPromptOnAppOpen &&
-                                timeAway > biometricWindowMs &&
-                                unlockAge > biometricWindowMs
+                                shouldPromptOnAppOpenNow &&
+                                timeAway > biometricWindowMsNow &&
+                                unlockAge > biometricWindowMsNow
                             ) {
                                 biometricUnlocked = false
                             }
 
-                            val appUnlockedForRefresh = !shouldPromptOnAppOpen || biometricUnlocked || persistedBiometricSessionActive
-                            if (isLoggedIn == true && appUnlockedForRefresh) {
+                            val appUnlockedForRefresh = !shouldPromptOnAppOpenNow || biometricUnlocked || persistedBiometricSessionActiveNow
+                            if (isLoggedInNow == true && appUnlockedForRefresh) {
                                 vehicleViewModel.refreshSessionSnapshotOnAppOpen()
                             }
                         }
@@ -270,29 +311,32 @@ class MainActivity : FragmentActivity() {
                             }
 
                             carComposable("dashboard") {
-                                // Unfolded (or any wide window): Home on the left, Climate beside it.
-                                if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) {
-                                    androidx.compose.foundation.layout.Row(androidx.compose.ui.Modifier.fillMaxSize()) {
-                                        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(0.42f).fillMaxHeight()) {
-                                            HomeV2Screen(
-                                    vehicleViewModel = vehicleViewModel,
-                                    onNavigateToControls = { navController.navigate("controls") },
-                                    onNavigateToClimate = { navController.navigate("climate_v2") },
-                                    onNavigateToStatus = { navController.navigate("status") },
-                                    onNavigateToSettings = { navController.navigate("settings") },
-                                    onNavigateToEVCharging = { navController.navigate("ev_charging") },
-                                    onNavigateToLocation = { navController.navigate("location") },
-                                    onNavigateToValetMode = { navController.navigate("valet_mode") },
-                                    onNavigateToDriverProfiles = { navController.navigate("driver_profiles") },
-                                    onNavigateToSurroundView = { navController.navigate("surround_view") },
-                                    onNavigateToDigitalKey = { navController.navigate("digital_key") },
-                                    onNavigateToObd = { navController.navigate("obd_diagnostics") },
-                                    onNavigateToRecentCommands = { navController.navigate("recent_commands") },
-                                    onNavigateToRemoteStart = { navController.navigate("remote_start") }
-                                ,
-                                        twoPane = true
-                                    )
-                                        }
+                                // One Home call site for every width, so folding or unfolding keeps its state.
+                                // Unfolded (or any wide window): Climate sits beside it.
+                                val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+                                androidx.compose.foundation.layout.Row(androidx.compose.ui.Modifier.fillMaxSize()) {
+                                    androidx.compose.foundation.layout.Box(
+                                        androidx.compose.ui.Modifier.weight(if (wide) 0.42f else 1f).fillMaxHeight()
+                                    ) {
+                                        HomeV2Screen(
+                                            vehicleViewModel = vehicleViewModel,
+                                            onNavigateToControls = { navController.navigate("controls") },
+                                            onNavigateToClimate = { navController.navigate("climate_v2") },
+                                            onNavigateToStatus = { navController.navigate("status") },
+                                            onNavigateToSettings = { navController.navigate("settings") },
+                                            onNavigateToEVCharging = { navController.navigate("ev_charging") },
+                                            onNavigateToLocation = { navController.navigate("location") },
+                                            onNavigateToValetMode = { navController.navigate("valet_mode") },
+                                            onNavigateToDriverProfiles = { navController.navigate("driver_profiles") },
+                                            onNavigateToSurroundView = { navController.navigate("surround_view") },
+                                            onNavigateToDigitalKey = { navController.navigate("digital_key") },
+                                            onNavigateToObd = { navController.navigate("obd_diagnostics") },
+                                            onNavigateToRecentCommands = { navController.navigate("recent_commands") },
+                                            onNavigateToRemoteStart = { navController.navigate("remote_start") },
+                                            twoPane = wide
+                                        )
+                                    }
+                                    if (wide) {
                                         androidx.compose.material3.VerticalDivider()
                                         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(0.58f).fillMaxHeight()) {
                                             ClimateV2Screen(
@@ -303,24 +347,6 @@ class MainActivity : FragmentActivity() {
                                             )
                                         }
                                     }
-                                } else {
-                                    HomeV2Screen(
-                                    vehicleViewModel = vehicleViewModel,
-                                    onNavigateToControls = { navController.navigate("controls") },
-                                    onNavigateToClimate = { navController.navigate("climate_v2") },
-                                    onNavigateToStatus = { navController.navigate("status") },
-                                    onNavigateToSettings = { navController.navigate("settings") },
-                                    onNavigateToEVCharging = { navController.navigate("ev_charging") },
-                                    onNavigateToLocation = { navController.navigate("location") },
-                                    onNavigateToValetMode = { navController.navigate("valet_mode") },
-                                    onNavigateToDriverProfiles = { navController.navigate("driver_profiles") },
-                                    onNavigateToSurroundView = { navController.navigate("surround_view") },
-                                    onNavigateToDigitalKey = { navController.navigate("digital_key") },
-                                    onNavigateToObd = { navController.navigate("obd_diagnostics") },
-                                    onNavigateToRecentCommands = { navController.navigate("recent_commands") },
-                                    onNavigateToRemoteStart = { navController.navigate("remote_start") }
-                                )
-                            
                                 }
                             }
 

@@ -737,13 +737,18 @@ internal fun HeroCar(
         contentAlignment = Alignment.Center
     ) {
         val bmp = bitmap
-        val use3d = ioniq5 && live3d && customImageUri.isNullOrBlank()
-        when {
-            use3d -> com.bluedeck.ui.car3d.Car3DView(
+        val use3d = ioniq5 && live3d && customImageUri.isNullOrBlank() && !com.bluedeck.ui.car3d.Car3DHost.gaveUp
+        // The 3D car is one shared overlay; this is only its marker. Until the page is ready (or if it never is),
+        // the photo/render below shows instead, so the car area is never blank.
+        if (use3d) {
+            com.bluedeck.ui.car3d.Car3DView(
                 com.bluedeck.ui.car3d.Car3DConfig(view = if (portView) "charge" else "hero", paint = target ?: 0xFF254A9E.toInt()),
                 status3d,
                 Modifier.fillMaxSize().semantics { contentDescription = description }
             )
+        }
+        when {
+            use3d && com.bluedeck.ui.car3d.Car3DHost.ready -> Unit
             customBitmap != null -> Image(
                 bitmap = customBitmap!!,
                 contentDescription = description,

@@ -80,7 +80,7 @@ fun Surround360(snap: SurroundViewSnapshot, paint: Int?, onClose: () -> Unit) {
         SideEffect { dialogWindow?.addFlags(android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED) }
         Box(Modifier.fillMaxSize().background(Color(0xFF0F1012))) {
             AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
-                WebView(ctx).apply {
+                try { WebView(ctx).apply {
                     setBackgroundColor(android.graphics.Color.parseColor("#0F1012"))
                     setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                     settings.javaScriptEnabled = true
@@ -115,6 +115,11 @@ fun Surround360(snap: SurroundViewSnapshot, paint: Int?, onClose: () -> Unit) {
                     }
                     loadUrl("https://$HOST/assets/car3d/surround360.html?model=car.glb")
                     page = this
+                } } catch (e: Throwable) {
+                    // No system WebView (missing or mid-update): say so and close instead of crashing.
+                    android.widget.Toast.makeText(ctx.applicationContext, "The 360 view needs Android System WebView. Update or enable it, then try again.", android.widget.Toast.LENGTH_LONG).show()
+                    android.os.Handler(android.os.Looper.getMainLooper()).post { onClose() }
+                    android.view.View(ctx)
                 }
             })
             IconButton(

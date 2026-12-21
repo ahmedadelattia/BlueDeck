@@ -111,11 +111,67 @@ object Car3DHost {
     private var appContext: Context? = null
     private var activityRef: java.lang.ref.WeakReference<android.app.Activity>? = null
     private val crashes = ArrayDeque<Long>()
-    private var gaveUp = false
+    /** True when the 3D page can't be used (no WebView, repeated crashes, or it never loaded): screens show their photo. */
+    var gaveUp by mutableStateOf(false)
+        private set
+    private val loadTimeout = Runnable { if (!ready) { android.util.Log.w(TAG, "3D page never became ready"); failLoad() } }
     private const val TAG = "Car3D"
 
+    /** The shared WebView, or null when the system WebView is missing or being updated (then screens use their photo). */
+    private fun webView(context: Context): WebView? {
+        web?.let { return it }
+        return try {
+            createWebView(context)
+        } catch (e: Throwable) {
+            android.util.Log.w(TAG, "WebView unavailable: ${e.javaClass.simpleName}")
+            web = null
+            gaveUp = true
+            null
+        }
+    }
+
+    /** Gives up on the 3D page: removes the view and lets every screen fall back to its photo. */
+    private fun failLoad() {
+        main.removeCallbacks(loadTimeout)
+        gaveUp = true
+        ready = false
+        photoShown = false
+        pending.clear()
+        web?.let { w ->
+            runCatching { (w.parent as? ViewGroup)?.removeView(w); w.destroy() }
+        }
+        web = null
+        applied = null; lastRectJs = null; lastClipJs = null; lastTop = null; shown = false
+    }
+
+    /** The activity is going away: take the WebView out of its window (and destroy it when the app is closing). */
+    internal fun onActivityDestroyed(activity: android.app.Activity, finishing: Boolean) {
+        main.removeCallbacks(loadTimeout)
+        val w = web
+        if (w != null) {
+            runCatching { (w.parent as? ViewGroup)?.removeView(w) }
+            if (finishing) {
+                runCatching { w.destroy() }
+                web = null
+                ready = false
+                photoShown = false
+                pending.clear()
+                applied = null; lastRectJs = null; lastClipJs = null; lastTop = null; shown = false
+            }
+        }
+        owners.clear()
+        if (activityRef?.get() === activity) activityRef = null
+        contentRef = null
+    }
+
+    /** Follows the activity: a hidden activity shouldn't keep a WebGL page rendering. */
+    internal fun setActive(active: Boolean) {
+        val w = web ?: return
+        runCatching { if (active) w.onResume() else w.onPause() }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
-    private fun webView(context: Context): WebView = web ?: object : WebView(context.applicationContext) {
+    private fun createWebView(context: Context): WebView = web ?: object : WebView(context.applicationContext) {
         // the car is only drawn; every touch goes to the screen underneath
         override fun dispatchTouchEvent(event: MotionEvent) = false
         override fun onTouchEvent(event: MotionEvent) = false
@@ -153,6 +209,10 @@ object Car3DHost {
 
             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest) = true
 
+            override fun onReceivedError(view: WebView, req: WebResourceRequest, error: android.webkit.WebResourceError) {
+                if (req.isForMainFrame) failLoad()
+            }
+
             // The renderer can be killed under memory pressure; unhandled, that takes the app down.
             // Drop this WebView and build a fresh one for whichever screen is showing the car.
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
@@ -168,13 +228,17 @@ object Car3DHost {
                 android.util.Log.w(TAG, "renderer gone (${crashes.size} in the last minute)")
                 if (crashes.size >= 3) { gaveUp = true; android.util.Log.w(TAG, "giving up: screens fall back to their photo") }
                 else main.postDelayed({ appContext?.let { install(it) }; scheduleSync(false) }, 500L)
-                lastState?.let { eval(it) }   // queued until the new page is ready
-                photoJs?.let { eval(it) }
+                // Queue straight into pending: eval() would drop these while there is no WebView yet, and the
+                // de-duplication in setStatus/setPhoto would then never send them again.
+                lastState?.let { queue(it) }
+                photoJs?.let { queue(it) }
                 return true
             }
         }
         w.addJavascriptInterface(Bridge(), "Car3DBridge")
         w.loadUrl(URL)
+        main.removeCallbacks(loadTimeout)
+        main.postDelayed(loadTimeout, 25_000L)
     }
 
     private fun mime(path: String) = when (path.substringAfterLast('.').lowercase()) {
@@ -189,17 +253,26 @@ object Car3DHost {
 
     private class Bridge {
         @JavascriptInterface fun ready() = main.post {
+            main.removeCallbacks(loadTimeout)
             ready = true
-            pending.forEach { eval(it, force = true) }
+            val queued = pending.toList()
             pending.clear()
+            queued.forEach { eval(it, force = true) }
         }.let { }
 
         @JavascriptInterface fun photo(on: Boolean) = main.post { photoShown = on }.let { }
     }
 
+    /** Holds a call until the page is ready, keeping only the newest call per method so the list stays small. */
+    private fun queue(js: String) {
+        val method = js.substringBefore('(')
+        pending.removeAll { it.substringBefore('(') == method }
+        pending += js
+    }
+
     private fun eval(js: String, force: Boolean = false) {
-        val w = web ?: return
-        if (!ready && !force) { pending += js; return }
+        val w = web
+        if (w == null || (!ready && !force)) { if (!gaveUp) queue(js); return }
         w.evaluateJavascript("window.car&&($js)", null)
     }
 
@@ -243,7 +316,7 @@ object Car3DHost {
             ?: activityRef?.get() ?: return
         activityRef = java.lang.ref.WeakReference(activity)
         val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
-        val w = webView(context)
+        val w = webView(context) ?: return
         if (w.parent !== content) {
             (w.parent as? ViewGroup)?.removeView(w)
             content.addView(w, FrameLayout.LayoutParams(-1, -1))
