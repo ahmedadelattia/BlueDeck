@@ -12,6 +12,10 @@ private fun parseTemperatureValue(value: String): Int? {
     if (trimmed.isBlank() || trimmed.equals("OFF", ignoreCase = true) || trimmed.equals("00H", ignoreCase = true)) {
         return null
     }
+    // "22.5" is a decimal temperature, not 225: read it as a number before stripping non-digits.
+    if (Regex("^-?\\d+\\.\\d+").containsMatchIn(trimmed)) {
+        Regex("^-?\\d+\\.\\d+").find(trimmed)?.value?.toDoubleOrNull()?.let { return it.roundToInt() }
+    }
     return trimmed.filter { it.isDigit() || it == '-' }.toIntOrNull()
         ?: trimmed.toDoubleOrNull()?.roundToInt()
 }

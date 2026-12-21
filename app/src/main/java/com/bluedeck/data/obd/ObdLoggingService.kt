@@ -109,13 +109,30 @@ class ObdLoggingService : Service() {
         private const val NOTIFICATION_ID = 4201
         private const val ACTION_STOP = "com.bluedeck.obd.STOP"
 
-        fun start(context: Context) {
+        /** Starts logging. Returns false when Android refuses (e.g. the app is in the background on Android 12+). */
+        fun start(context: Context): Boolean {
             val intent = Intent(context, ObdLoggingService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+                true
+            } catch (e: SecurityException) {
+                false
+            } catch (e: IllegalStateException) {
+                // ForegroundServiceStartNotAllowedException (API 31+) is an IllegalStateException
+                false
             }
+        }
+
+        /** A notification whose tap starts logging; a tap is allowed to start a foreground service when a background start isn't. */
+        fun tapToStartIntent(context: Context): android.app.PendingIntent {
+            val intent = Intent(context, ObdLoggingService::class.java)
+            val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) android.app.PendingIntent.getForegroundService(context, 4202, intent, flags)
+            else android.app.PendingIntent.getService(context, 4202, intent, flags)
         }
 
         fun stop(context: Context) {

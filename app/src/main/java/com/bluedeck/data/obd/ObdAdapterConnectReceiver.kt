@@ -35,7 +35,13 @@ class ObdAdapterConnectReceiver : BroadcastReceiver() {
                     !savedAddress.isNullOrBlank() &&
                     device.address.equals(savedAddress, ignoreCase = true)
                 ) {
-                    ObdLoggingService.start(context)
+                    if (!ObdLoggingService.start(context)) {
+                        // Android won't start logging from the background here: let the person start it with a tap.
+                        com.bluedeck.automation.CommandNotifications.notifyAlert(
+                            context, "obd_alerts", "OBD logging", "Offers to start logging when your OBD adapter connects", 4203,
+                            "OBD adapter connected", "Tap to start logging.", ObdLoggingService.tapToStartIntent(context)
+                        )
+                    }
                 }
             } finally {
                 pending.finish()

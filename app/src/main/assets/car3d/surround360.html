@@ -34,9 +34,9 @@ R.domElement.style.cssText+=';position:fixed;left:0;top:0;opacity:0.01';
 const scene=new THREE.Scene();scene.background=new THREE.Color(0x0F1012);
 try{scene.environment=new THREE.PMREMGenerator(R).fromScene(new RoomEnvironment(),0.04).texture;dlog('env ok')}catch(e){dlog('ENV FAIL '+e.message)}
 const cam=new THREE.PerspectiveCamera(34,innerWidth/innerHeight,0.1,200);
-const ctl=new OrbitControls(cam,R.domElement);ctl.enableDamping=true;ctl.enablePan=false;ctl.minDistance=5;ctl.maxDistance=24;ctl.maxPolarAngle=88*D2R;ctl.minPolarAngle=8*D2R;ctl.target.set(0,0.6,0);
+const ctl=new OrbitControls(cam,R.domElement);ctl.enableDamping=true;ctl.enablePan=false;ctl.minDistance=6;ctl.maxDistance=11;ctl.maxPolarAngle=65*D2R;ctl.minPolarAngle=8*D2R;ctl.target.set(0,0.6,0);
 function look(az,el,d){cam.position.set(d*Math.cos(el*D2R)*Math.sin(az*D2R),d*Math.sin(el*D2R),d*Math.cos(el*D2R)*Math.cos(az*D2R));ctl.update();}
-look(+Q.get('az')||35,+Q.get('el')||30,+Q.get('d')||(innerWidth<innerHeight?15:10.5));
+look(+Q.get('az')||35,+Q.get('el')||30,+Q.get('d')||(innerWidth<innerHeight?11:10.5));
 // ---- what the cameras look like (assumed lens: equidistant fisheye, ~190 degrees)
 const PPM=68,TW=632,TH=720,TCX=315,TCY=352;          // top-down image: pixels per metre, car centre
 // pos, yaw (0 = +z nose, 90 = +x driver side), pitch down, fisheye focal px/rad, image centre
