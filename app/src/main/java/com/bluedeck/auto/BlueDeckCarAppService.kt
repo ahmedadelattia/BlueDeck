@@ -118,8 +118,8 @@ private open class BlueDeckAutoScreen(
             list.addItem(
                 Row.Builder()
                     .setTitle("Charging")
-                    .addText(ev?.chargingMethodLabel ?: "Not available")
-                    .addText("Plug ${ev?.plugStatusLabel ?: "--"} · Speed ${ev?.chargingSpeedLabel ?: "--"}")
+                    .addText((ev?.chargingMethodLabel ?: "Not available") + (ev?.autoLimitLabel()?.let { " · $it" } ?: ""))
+                    .addText("Plug ${ev?.plugStatusLabel ?: "--"} · Speed ${ev?.chargingSpeedLabel ?: "--"}" + (ev?.autoTimeLeftLabel()?.let { " · $it" } ?: ""))
                     .build()
             )
 
@@ -206,6 +206,21 @@ private open class BlueDeckAutoScreen(
             }
         }
     }
+}
+
+/** "80% -> 90% limit" style text: charge now and the limit for the plug that is in. Read-only. */
+private fun com.bluedeck.data.models.EVStatus.autoLimitLabel(): String? {
+    val limit = (if (batteryPlugin == 1) dcChargeTarget else acChargeTarget) ?: acChargeTarget ?: dcChargeTarget ?: return null
+    return "$batteryStatus% of $limit% limit"
+}
+
+/** Time to the limit, only while charging. */
+private fun com.bluedeck.data.models.EVStatus.autoTimeLeftLabel(): String? {
+    if (!batteryCharge) return null
+    val t = remainChargeTime.firstOrNull()?.time?.takeIf { it.value > 0 } ?: return null
+    val minutes = if (t.unit == 1) t.value else t.value * 60
+    val text = if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} min"
+    return "$text left"
 }
 
 private fun VehicleStatusData.lockLabel(): String = if (doorsLocked) "Locked" else "Unlocked"
