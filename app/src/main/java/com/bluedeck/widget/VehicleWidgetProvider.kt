@@ -49,39 +49,17 @@ open class VehicleWidgetProvider : AppWidgetProvider() {
         refreshAll(context.applicationContext)
     }
 
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        val action = intent.action ?: return
-        if (action !in widgetActions) return
-
-        val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val error = handleWidgetAction(context.applicationContext, action)
-                if (intent.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false)) {
-                    com.bluedeck.automation.CommandNotifications.notifyResult(
-                        context.applicationContext,
-                        if (error == null) "Lock sent" else "Lock failed",
-                        if (error == null) "Hyundai accepted the lock request. It isn't confirmed by the car yet." else error
-                    )
-                }
-            } finally {
-                pendingResult.finish()
-            }
-        }
-    }
-
     companion object {
-        private const val ACTION_REFRESH = "com.bluedeck.widget.REFRESH"
-        private const val ACTION_LOCK = "com.bluedeck.widget.LOCK"
-        private const val ACTION_UNLOCK = "com.bluedeck.widget.UNLOCK"
-        private const val ACTION_CLIMATE = "com.bluedeck.widget.CLIMATE"
-        private const val EXTRA_FROM_NOTIFICATION = "from_notification"
+        internal const val ACTION_REFRESH = "com.bluedeck.widget.REFRESH"
+        internal const val ACTION_LOCK = "com.bluedeck.widget.LOCK"
+        internal const val ACTION_UNLOCK = "com.bluedeck.widget.UNLOCK"
+        internal const val ACTION_CLIMATE = "com.bluedeck.widget.CLIMATE"
+        internal const val EXTRA_FROM_NOTIFICATION = "from_notification"
 
         /** Sends a lock request when fired, without opening the app. Used by the "left unlocked" notification. */
         fun lockFromNotificationIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
             context, 60,
-            Intent(context, VehicleWidgetProvider::class.java).apply {
+            Intent(context, WidgetActionReceiver::class.java).apply {
                 action = ACTION_LOCK
                 setPackage(context.packageName)
                 putExtra(EXTRA_FROM_NOTIFICATION, true)
@@ -89,7 +67,7 @@ open class VehicleWidgetProvider : AppWidgetProvider() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        private val widgetActions = setOf(ACTION_REFRESH, ACTION_LOCK, ACTION_UNLOCK, ACTION_CLIMATE)
+        internal val widgetActions = setOf(ACTION_REFRESH, ACTION_LOCK, ACTION_UNLOCK, ACTION_CLIMATE)
 
         private val providers = listOf(
             VehicleWidgetProvider::class.java,
@@ -394,8 +372,25 @@ open class VehicleWidgetProvider : AppWidgetProvider() {
             return if (snapshot.updatedAtMillis > 0L) formatWidgetTime(snapshot.updatedAtMillis) else snapshot.message
         }
 
+        /**
+         * Lock and refresh go to a private receiver. Unlock and climate-start open the invisible
+         * QuickActionActivity, which asks for the phone's biometric or screen lock first (same as the tiles).
+         */
         private fun widgetPendingIntent(context: Context, action: String, requestCode: Int): PendingIntent {
-            val intent = Intent(context, VehicleWidgetProvider::class.java).apply {
+            val quick = when (action) {
+                ACTION_UNLOCK -> com.bluedeck.automation.QuickCommands.UNLOCK
+                ACTION_CLIMATE -> com.bluedeck.automation.QuickCommands.CLIMATE_ON
+                else -> null
+            }
+            if (quick != null) {
+                val intent = Intent(context, com.bluedeck.tiles.QuickActionActivity::class.java).apply {
+                    this.action = action
+                    putExtra(com.bluedeck.automation.QuickCommands.EXTRA_ACTION, quick)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                return PendingIntent.getActivity(context, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            }
+            val intent = Intent(context, WidgetActionReceiver::class.java).apply {
                 this.action = action
                 setPackage(context.packageName)
             }
@@ -414,7 +409,7 @@ open class VehicleWidgetProvider : AppWidgetProvider() {
             else -> "Accepted by Hyundai"
         }
 
-        private suspend fun handleWidgetAction(context: Context, action: String): String? {
+        internal suspend fun handleWidgetAction(context: Context, action: String): String? {
             val preferencesManager = PreferencesManager(context.applicationContext)
             val repository = VehicleRepository(
                 preferencesManager,
@@ -645,6 +640,36 @@ class BootReceiver : android.content.BroadcastReceiver() {
                 } finally {
                     pending.finish()
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Handles widget and notification button presses. Not exported: only this app's own PendingIntents reach it,
+ * so no other app can lock, refresh or otherwise drive the car through it. (Unlock and climate go through
+ * QuickActionActivity, which asks for biometrics.)
+ */
+class WidgetActionReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val action = intent.action ?: return
+        if (action !in VehicleWidgetProvider.widgetActions) return
+        // Unlock and climate must never run without the biometric gate, even from our own broadcast.
+        if (action == VehicleWidgetProvider.ACTION_UNLOCK || action == VehicleWidgetProvider.ACTION_CLIMATE) return
+
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val error = VehicleWidgetProvider.handleWidgetAction(context.applicationContext, action)
+                if (intent.getBooleanExtra(VehicleWidgetProvider.EXTRA_FROM_NOTIFICATION, false)) {
+                    com.bluedeck.automation.CommandNotifications.notifyResult(
+                        context.applicationContext,
+                        if (error == null) "Lock sent" else "Lock failed",
+                        if (error == null) "Hyundai accepted the lock request. It isn't confirmed by the car yet." else error
+                    )
+                }
+            } finally {
+                pendingResult.finish()
             }
         }
     }

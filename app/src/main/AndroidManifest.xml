@@ -208,6 +208,11 @@
                 android:resource="@xml/glance_snapshot_info" />
         </receiver>
 
+        <!-- Widget and notification buttons. Not exported so other apps cannot send lock/refresh. -->
+        <receiver
+            android:name=".widget.WidgetActionReceiver"
+            android:exported="false" />
+
         <!-- Boot receiver for widget refresh -->
         <receiver
             android:name=".widget.BootReceiver"
