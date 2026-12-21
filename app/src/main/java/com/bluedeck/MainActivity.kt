@@ -63,9 +63,18 @@ private fun biometricPromptsOnAppOpen(mode: String): Boolean = mode == "APP_OPEN
 
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
+    /** A screen a launcher shortcut asked for. Opened once the app is unlocked and the graph exists. */
+    private val pendingRoute = mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(EXTRA_ROUTE)?.let { pendingRoute.value = it }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        intent?.getStringExtra(EXTRA_ROUTE)?.let { pendingRoute.value = it }
         enableEdgeToEdge()
 
         setContent {
@@ -96,6 +105,15 @@ class MainActivity : FragmentActivity() {
             var lastBiometricUnlockAt by rememberSaveable { mutableStateOf(0L) }
             var backgroundedAt by rememberSaveable { mutableStateOf(0L) }
             val navController = rememberNavController()
+            val shortcutRoute = pendingRoute.value
+            LaunchedEffect(shortcutRoute, isLoggedIn, biometricUnlocked) {
+                val unlocked = !shouldPromptOnAppOpen || biometricUnlocked || persistedBiometricSessionActive
+                if (shortcutRoute != null && isLoggedIn == true && unlocked) {
+                    kotlinx.coroutines.delay(500) // let the start destination appear first
+                    runCatching { navController.navigate(shortcutRoute) }
+                    pendingRoute.value = null
+                }
+            }
 
             splashScreen.setKeepOnScreenCondition {
                 isLoggedIn == null || (isLoggedIn == true && shouldPromptOnAppOpen && !biometricGateReady)
@@ -425,3 +443,6 @@ class MainActivity : FragmentActivity() {
         }
     }
 }
+
+/** Intent extra naming a screen to open, used by launcher shortcuts. */
+const val EXTRA_ROUTE = "com.bluedeck.extra.ROUTE"
