@@ -123,7 +123,7 @@ class PreferencesManager @Inject constructor(
 
     val refreshToken: Flow<String?> = dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { it[REFRESH_TOKEN] }
+        .map { SecretBox.open(it[REFRESH_TOKEN]) }
 
     val tokenExpiresAt: Flow<Long> = dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
@@ -143,7 +143,7 @@ class PreferencesManager @Inject constructor(
 
     val servicePin: Flow<String?> = dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-        .map { it[SERVICE_PIN] }
+        .map { SecretBox.open(it[SERVICE_PIN]) }
 
     val isLoggedIn: Flow<Boolean> = dataStore.data
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
@@ -440,15 +440,25 @@ class PreferencesManager @Inject constructor(
         dataStore.edit { prefs -> prefs[KIA_US_DEVICE_ID] = deviceId }
     }
 
+    /** Re-writes a plain-text service PIN or refresh token from an older version as encrypted. Safe to run every launch. */
+    suspend fun migrateSecrets() {
+        runCatching {
+            dataStore.edit { prefs ->
+                prefs[REFRESH_TOKEN]?.takeIf { it.isNotBlank() && !SecretBox.isSealed(it) }?.let { prefs[REFRESH_TOKEN] = SecretBox.seal(it) }
+                prefs[SERVICE_PIN]?.takeIf { it.isNotBlank() && !SecretBox.isSealed(it) }?.let { prefs[SERVICE_PIN] = SecretBox.seal(it) }
+            }
+        }
+    }
+
     suspend fun saveSession(accessToken: String, refreshToken: String, username: String, expiresIn: Int, servicePin: String? = null) {
         dataStore.edit { prefs ->
             val now = System.currentTimeMillis()
             val tokenExpiresAt = now + (expiresIn.coerceAtLeast(60) * 1000L)
             val stayLoggedIn = prefs[STAY_LOGGED_IN_30_DAYS] ?: false
             prefs[ACCESS_TOKEN] = accessToken
-            prefs[REFRESH_TOKEN] = refreshToken
+            prefs[REFRESH_TOKEN] = if (refreshToken.isBlank()) refreshToken else runCatching { SecretBox.seal(refreshToken) }.getOrDefault(refreshToken)
             prefs[USERNAME] = username
-            if (!servicePin.isNullOrBlank()) prefs[SERVICE_PIN] = servicePin
+            if (!servicePin.isNullOrBlank()) prefs[SERVICE_PIN] = runCatching { SecretBox.seal(servicePin) }.getOrDefault(servicePin)
             prefs[TOKEN_EXPIRES_AT] = tokenExpiresAt
             // Access tokens are short-lived (~30m). Keep the UI session alive for the trust
             // window whenever a refresh token exists so we can renew without bouncing to login.
@@ -512,7 +522,7 @@ class PreferencesManager @Inject constructor(
 
     suspend fun setServicePin(pin: String) {
         dataStore.edit { prefs ->
-            if (pin.isBlank()) prefs.remove(SERVICE_PIN) else prefs[SERVICE_PIN] = pin
+            if (pin.isBlank()) prefs.remove(SERVICE_PIN) else prefs[SERVICE_PIN] = runCatching { SecretBox.seal(pin) }.getOrDefault(pin)
         }
         clearOneShotServicePin()
     }

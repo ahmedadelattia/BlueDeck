@@ -25,6 +25,7 @@ class BlueDeckApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         registerActivityLifecycleCallbacks(com.bluedeck.automation.AppVisibility)
+        CoroutineScope(Dispatchers.IO).launch { PreferencesManager(applicationContext).migrateSecrets() }
         startWalkAwayMonitorIfEnabled()
         ObdRetentionWorker.schedule(applicationContext)
         com.bluedeck.data.poll.StatusPollWorker.ensureScheduled(applicationContext)

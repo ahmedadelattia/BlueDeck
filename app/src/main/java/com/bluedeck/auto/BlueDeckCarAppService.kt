@@ -38,8 +38,12 @@ class BlueDeckCarAppService : Hilt_BlueDeckCarAppService() {
     @Inject lateinit var preferencesManager: PreferencesManager
 
     override fun createHostValidator(): HostValidator {
-        // Private/sideload testing. Use a stricter validator for a public release.
-        return HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+        // Debug builds accept any host so the Desktop Head Unit works. A release only talks to Google's
+        // Android Auto and Android Automotive hosts (the allowlist ships with the car-app library).
+        if (com.bluedeck.BuildConfig.DEBUG) return HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+        return HostValidator.Builder(applicationContext)
+            .addAllowedHosts(androidx.car.app.R.array.hosts_allowlist_sample)
+            .build()
     }
 
     override fun onCreateSession(): Session {

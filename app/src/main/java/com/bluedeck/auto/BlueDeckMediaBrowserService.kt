@@ -59,8 +59,31 @@ class BlueDeckMediaBrowserService : MediaBrowserServiceCompat() {
         sessionToken = mediaSession.sessionToken
     }
 
-    override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?): BrowserRoot {
+    override fun onGetRoot(clientPackageName: String, clientUid: Int, rootHints: Bundle?): BrowserRoot? {
+        // Vehicle status is private: only Android Auto and the system may browse it, not any app on the phone.
+        if (!isTrustedBrowser(clientPackageName, clientUid)) {
+            android.util.Log.w("BlueDeckAuto", "Refused media browser client $clientPackageName")
+            return null
+        }
         return BrowserRoot(ROOT_ID, null)
+    }
+
+    private fun isTrustedBrowser(pkg: String, uid: Int): Boolean {
+        if (com.bluedeck.BuildConfig.DEBUG) return true
+        if (uid == android.os.Process.SYSTEM_UID || uid == android.os.Process.myUid()) return true
+        val pm = packageManager
+        // the caller must really be the package it claims to be
+        if (pm.getPackagesForUid(uid)?.contains(pkg) != true) return false
+        if (pkg !in TRUSTED_PACKAGES) return false
+        val info = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: return false
+        val isSystem = info.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+        if (isSystem) return true
+        // A user-installed Android Auto must come from the Play Store.
+        val installer = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(pkg).installingPackageName
+            else @Suppress("DEPRECATION") pm.getInstallerPackageName(pkg)
+        }.getOrNull()
+        return installer == "com.android.vending"
     }
 
     override fun onLoadChildren(parentId: String, result: Result<MutableList<MediaBrowserCompat.MediaItem>>) {
@@ -199,6 +222,17 @@ class BlueDeckMediaBrowserService : MediaBrowserServiceCompat() {
     private enum class StatusGroup { OVERVIEW, CHARGING, TIRES, DIAGNOSTICS }
 
     companion object {
+        /** Android Auto and Google's own car and Assistant clients. */
+        private val TRUSTED_PACKAGES = setOf(
+            "com.google.android.projection.gearhead",
+            "com.google.android.autosimulator",
+            "com.google.android.mediasimulator",
+            "com.google.android.carassistant",
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.apps.automotive.templates.host",
+            "com.android.car.media"
+        )
+
         private const val ROOT_ID = "BlueDeck_root"
         private const val OVERVIEW_ID = "BlueDeck_overview"
         private const val CHARGING_ID = "BlueDeck_charging"
