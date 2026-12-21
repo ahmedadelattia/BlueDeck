@@ -3,6 +3,8 @@ package com.bluedeck.automation
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -23,7 +25,24 @@ import kotlinx.coroutines.launch
 class WalkAwayBluetoothMonitorService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private var runtimeReceiver: VehicleConnectionReceiver? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        // Same listener as the manifest one, registered live: profile (A2DP/headset) changes are never
+        // delivered to manifest receivers, and a live registration is the most reliable path while we run.
+        val receiver = VehicleConnectionReceiver()
+        val filter = IntentFilter().apply { VehicleConnectionReceiver.HANDLED_ACTIONS.forEach { addAction(it) } }
+        try {
+            ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+            runtimeReceiver = receiver
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not register the live Bluetooth listener", e)
+            WalkAwayStatus.error(this, "Live Bluetooth listener failed: ${e.javaClass.simpleName}")
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -46,6 +65,7 @@ class WalkAwayBluetoothMonitorService : Service() {
                     }
                     val deviceName = prefs.walkAwayBluetoothName.first()
                     promoteToForeground(deviceName)
+                    WalkAwayStatus.monitor(applicationContext, "Running")
                 }
             }
         }
@@ -67,11 +87,15 @@ class WalkAwayBluetoothMonitorService : Service() {
         } catch (e: Exception) {
             // Receivers + AlarmManager still handle disconnect → lock without FGS.
             Log.w(TAG, "Could not start walk-away foreground service; continuing with receivers only", e)
+            WalkAwayStatus.monitor(this, "Could not run in the foreground (${e.javaClass.simpleName}); using the manifest listener only")
             stopSelf()
         }
     }
 
     override fun onDestroy() {
+        runtimeReceiver?.let { runCatching { unregisterReceiver(it) } }
+        runtimeReceiver = null
+        WalkAwayStatus.monitor(this, "Stopped")
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -91,6 +115,7 @@ class WalkAwayBluetoothMonitorService : Service() {
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Unable to start walk-away monitor service", e)
+                WalkAwayStatus.monitor(appContext, "Could not start (${e.javaClass.simpleName}); using the manifest listener only")
             }
         }
 

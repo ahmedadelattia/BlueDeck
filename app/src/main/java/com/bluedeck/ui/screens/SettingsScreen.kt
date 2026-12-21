@@ -120,6 +120,30 @@ fun SettingsScreen(
         }
     }
 
+    // Notifications: alerts (charging, left unlocked, walk-away result) are silently dropped when they're off.
+    var notificationsOn by remember { mutableStateOf(com.bluedeck.automation.NotificationAccess.isEnabled(context)) }
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                notificationsOn = com.bluedeck.automation.NotificationAccess.isEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notificationsOn = com.bluedeck.automation.NotificationAccess.isEnabled(context)
+        // Denied for good (or blocked in system settings): the dialog won't show again, so open the settings page.
+        if (!granted && !notificationsOn) com.bluedeck.automation.NotificationAccess.openAppSettings(context)
+    }
+    /** Called when an alert is switched on: asks right away so the alert can actually be delivered. */
+    fun ensureNotifications() {
+        if (com.bluedeck.automation.NotificationAccess.canAsk(context)) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     fun openBluetoothPicker() {
         val permissions = buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -344,6 +368,16 @@ fun SettingsScreen(
 
             if (page == "automation") {
             // ── Automation ─────────────────────────────────────────────────────
+            if (!notificationsOn) {
+                NotificationsOffRow(onFix = {
+                    if (com.bluedeck.automation.NotificationAccess.canAsk(context)) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        com.bluedeck.automation.NotificationAccess.openAppSettings(context)
+                    }
+                })
+                Spacer(Modifier.height(12.dp))
+            }
             SettingsSection(title = "") {
                 SwitchRow(
                     label = "Walk-away lock",
@@ -358,6 +392,7 @@ fun SettingsScreen(
                         } else {
                             viewModel.setWalkAwayLockEnabled(enabled)
                             if (enabled) {
+                                ensureNotifications()
                                 WalkAwayBluetoothMonitorService.start(context)
                             } else {
                                 WalkAwayBluetoothMonitorService.stop(context)
@@ -445,26 +480,28 @@ fun SettingsScreen(
                 )
             }
 
+            WalkAwayStatusSection()
+
             SettingsSection(title = "Charging alerts") {
                 SwitchRow(
                     label = "Charging started",
                     hint = "With the battery level and time left",
                     checked = chargeAlertStart,
-                    onChecked = { viewModel.setChargeAlertStart(it) }
+                    onChecked = { viewModel.setChargeAlertStart(it); if (it) ensureNotifications() }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SwitchRow(
                     label = "Charging done or stopped",
                     hint = "Done at your limit, or stopped or unplugged before it",
                     checked = chargeAlertDone,
-                    onChecked = { viewModel.setChargeAlertDone(it) }
+                    onChecked = { viewModel.setChargeAlertDone(it); if (it) ensureNotifications() }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SwitchRow(
                     label = "Plugged in, not charging",
                     hint = "Usually scheduled charging waiting to start",
                     checked = chargeAlertIdle,
-                    onChecked = { viewModel.setChargeAlertIdle(it) }
+                    onChecked = { viewModel.setChargeAlertIdle(it); if (it) ensureNotifications() }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 var liveCharge by remember { mutableStateOf(com.bluedeck.data.insights.InsightsPrefs.liveChargeEnabled(context)) }
@@ -475,6 +512,7 @@ fun SettingsScreen(
                     onChecked = {
                         liveCharge = it
                         com.bluedeck.data.insights.InsightsPrefs.setLiveChargeEnabled(context, it)
+                        if (it) ensureNotifications()
                         if (!it) com.bluedeck.automation.LiveChargeNotification.cancel(context)
                     }
                 )

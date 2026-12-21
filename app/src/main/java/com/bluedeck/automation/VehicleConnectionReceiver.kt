@@ -18,6 +18,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+/**
+ * Watches the chosen car's Bluetooth link. Registered in the manifest and again at runtime by the monitor service
+ * (profile connection-state broadcasts are not delivered to manifest receivers on Android 8+, and some phones
+ * are stricter still). Both can fire for one drop; [WalkAwayLockScheduler] ignores the duplicate.
+ */
 class VehicleConnectionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent == null) return
@@ -29,10 +34,18 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
             PackageManager.PERMISSION_GRANTED
         ) {
             Log.w(TAG, "BLUETOOTH_CONNECT missing; ignoring Bluetooth event")
+            WalkAwayStatus.error(context, "Bluetooth event ignored: Nearby devices permission is off")
             return
         }
 
         val device = bluetoothDevice(intent) ?: return
+        val kind = when (action) {
+            BluetoothDevice.ACTION_ACL_CONNECTED -> "connected"
+            BluetoothDevice.ACTION_ACL_DISCONNECTED -> "disconnected"
+            else -> "audio/call profile changed"
+        }
+        val deviceLabel = runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: "a device"
+        WalkAwayStatus.event(context, "$deviceLabel $kind")
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
@@ -52,6 +65,7 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
                     }
                     BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                         Log.i(TAG, "Selected vehicle Bluetooth ACL disconnected")
+                        WalkAwayStatus.disconnect(context, "Car Bluetooth dropped")
                         WalkAwayLockScheduler.schedule(
                             context,
                             prefs.walkAwayLockDelaySeconds.first()
@@ -67,6 +81,7 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
                             }
                             BluetoothProfile.STATE_DISCONNECTED -> {
                                 Log.i(TAG, "Selected vehicle profile disconnected")
+                                WalkAwayStatus.disconnect(context, "Car audio link dropped")
                                 WalkAwayLockScheduler.schedule(
                                     context,
                                     prefs.walkAwayLockDelaySeconds.first()
@@ -93,7 +108,7 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
     companion object {
         private const val TAG = "WalkAwayLock"
 
-        private val HANDLED_ACTIONS = setOf(
+        val HANDLED_ACTIONS = setOf(
             BluetoothDevice.ACTION_ACL_CONNECTED,
             BluetoothDevice.ACTION_ACL_DISCONNECTED,
             BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED,

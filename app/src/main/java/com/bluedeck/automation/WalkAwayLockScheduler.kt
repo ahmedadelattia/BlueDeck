@@ -15,23 +15,27 @@ object WalkAwayLockScheduler {
 
     @Volatile
     private var pending = false
+    @Volatile
+    private var lastScheduledAt = 0L
 
     fun schedule(context: Context, delaySeconds: Int) {
         val appContext = context.applicationContext
         synchronized(this) {
-            if (pending) {
+            val now = SystemClock.elapsedRealtime()
+            // The manifest and runtime receivers can both report one drop, a few ms apart.
+            if (pending || now - lastScheduledAt < 5_000L) {
                 Log.d(TAG, "Lock already scheduled; ignoring duplicate disconnect")
                 return
             }
             pending = true
+            lastScheduledAt = now
         }
 
         val seconds = delaySeconds.coerceIn(0, 600)
         if (seconds <= 0) {
             Log.i(TAG, "Scheduling immediate walk-away lock")
-            appContext.sendBroadcast(
-                Intent(appContext, WalkAwayLockAlarmReceiver::class.java).setAction(ACTION_LOCK)
-            )
+            WalkAwayStatus.disconnect(appContext, "Car Bluetooth dropped; locking now")
+            WalkAwayLockWorker.enqueue(appContext)
             return
         }
 
@@ -59,6 +63,10 @@ object WalkAwayLockScheduler {
                 )
             }
             Log.i(TAG, "Walk-away lock scheduled in ${seconds}s (exact=$canExact)")
+            WalkAwayStatus.disconnect(
+                appContext,
+                "Car Bluetooth dropped; lock in ${seconds}s" + if (canExact) "" else " (exact alarms are off, so Android may run it a little late)"
+            )
             WalkAwayNotifications.notifyEvent(
                 appContext,
                 "Walk-away lock scheduled",
@@ -74,6 +82,7 @@ object WalkAwayLockScheduler {
                 )
             } catch (fallback: Exception) {
                 Log.e(TAG, "Failed to schedule walk-away lock", fallback)
+                WalkAwayStatus.error(appContext, "Could not set the lock timer: ${fallback.javaClass.simpleName}")
                 markNotPending()
             }
         }
@@ -88,6 +97,7 @@ object WalkAwayLockScheduler {
         val pendingIntent = pendingIntent(appContext)
         alarmManager.cancel(pendingIntent)
         pendingIntent.cancel()
+        WalkAwayLockWorker.cancel(appContext)
         Log.d(TAG, "Walk-away lock cancelled")
     }
 

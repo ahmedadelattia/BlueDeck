@@ -1,0 +1,224 @@
+package com.bluedeck.automation
+
+import android.content.Context
+import androidx.core.app.NotificationCompat
+import androidx.work.CoroutineWorker
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import android.content.pm.ServiceInfo
+import android.os.Build
+import com.bluedeck.R
+import android.util.Log
+import com.bluedeck.data.models.CommandHistoryEntry
+import com.bluedeck.data.models.Vehicle
+import com.bluedeck.data.repository.PreferencesManager
+import com.bluedeck.data.repository.Result as ApiResult
+import com.bluedeck.data.repository.SecureCredentialsManager
+import com.bluedeck.data.repository.VehicleRepository
+import com.bluedeck.widget.VehicleWidgetProvider
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+
+
+/**
+ * Sends the walk-away lock. Runs as expedited work so Android keeps the process alive for the whole network call
+ * (a broadcast receiver only gets seconds), and waits for a connection instead of failing when the phone has none yet.
+ */
+class WalkAwayLockWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+
+    override suspend fun doWork(): Result {
+        val app = applicationContext
+        val queuedAt = inputData.getLong(KEY_QUEUED_AT, 0L)
+        try {
+            if (queuedAt > 0L && System.currentTimeMillis() - queuedAt > STALE_MS) {
+                WalkAwayStatus.error(app, "Lock skipped: waited too long for a connection")
+                return Result.success()
+            }
+            executeLock(app)
+        } finally {
+            WalkAwayLockScheduler.markNotPending()
+        }
+        return Result.success()
+    }
+
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        WalkAwayNotifications.ensureChannels(applicationContext)
+        val n = NotificationCompat.Builder(applicationContext, WalkAwayNotifications.MONITOR_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Locking the car")
+            .setOngoing(true)
+            .build()
+        return if (Build.VERSION.SDK_INT >= 29) {
+            ForegroundInfo(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else ForegroundInfo(NOTIFICATION_ID, n)
+    }
+
+    suspend fun executeLock(context: Context) {
+        val preferencesManager = PreferencesManager(context)
+        if (!preferencesManager.walkAwayLockEnabled.first()) {
+            Log.i(TAG, "Walk-away lock disabled; skipping")
+            WalkAwayStatus.action(context, "Skipped: walk-away lock is off")
+            return
+        }
+
+        val deviceName = preferencesManager.walkAwayBluetoothName.first() ?: "vehicle"
+        WalkAwayStatus.action(context, "Sending the lock command…")
+        preferencesManager.setWidgetMessage("Walk-away locking…")
+        VehicleWidgetProvider.refreshAll(context)
+
+        val result = withTimeoutOrNull(30_000L) {
+            val repository = VehicleRepository(
+                preferencesManager,
+                SecureCredentialsManager(context),
+                com.bluedeck.data.demo.DemoVehicleStore()
+            )
+            val vehicle = selectedVehicle(repository, preferencesManager)
+                ?: return@withTimeoutOrNull ApiResult.Error(
+                    "Open BlueDeck and select a vehicle first"
+                )
+
+            when (
+                val command = repository.lockDoors(
+                    vin = vehicle.vin,
+                    registrationId = vehicle.regId,
+                    generation = vehicle.generation,
+                    brandIndicator = vehicle.brandIndicator
+                )
+            ) {
+                is ApiResult.Success -> {
+                    preferencesManager.addCommandHistoryEntry(
+                        CommandHistoryEntry(
+                            timestampMillis = System.currentTimeMillis(),
+                            title = "Walk-away lock",
+                            detail = acceptedByBrand(vehicle),
+                            successful = true,
+                            vehicleName = vehicle.nickname.ifBlank { deviceName }
+                        )
+                    )
+                    preferencesManager.setWidgetMessage("Locked after walk-away")
+                    VehicleWidgetProvider.refreshAll(context)
+                    WalkAwayNotifications.notifyEvent(
+                        context,
+                        "Walk-away lock sent",
+                        "Lock command accepted for ${vehicle.nickname.ifBlank { deviceName }}."
+                    )
+                    Log.i(TAG, "Walk-away lock succeeded")
+                    WalkAwayStatus.action(context, "Lock sent and accepted")
+                    command
+                }
+                is ApiResult.Error -> {
+                    preferencesManager.addCommandHistoryEntry(
+                        CommandHistoryEntry(
+                            timestampMillis = System.currentTimeMillis(),
+                            title = "Walk-away lock",
+                            detail = command.message,
+                            successful = false,
+                            vehicleName = vehicle.nickname.ifBlank { deviceName }
+                        )
+                    )
+                    preferencesManager.setWidgetMessage(command.message.take(42))
+                    VehicleWidgetProvider.refreshAll(context)
+                    WalkAwayNotifications.notifyEvent(
+                        context,
+                        "Walk-away lock failed",
+                        command.message
+                    )
+                    Log.w(TAG, "Walk-away lock failed: ${command.message}")
+                    WalkAwayStatus.error(context, "Lock failed: ${command.message}")
+                    command
+                }
+            }
+        } ?: ApiResult.Error("Walk-away lock timed out")
+
+        if (result is ApiResult.Error && result.message == "Walk-away lock timed out") {
+            preferencesManager.addCommandHistoryEntry(
+                CommandHistoryEntry(
+                    timestampMillis = System.currentTimeMillis(),
+                    title = "Walk-away lock",
+                    detail = result.message,
+                    successful = false,
+                    vehicleName = deviceName
+                )
+            )
+            preferencesManager.setWidgetMessage(result.message.take(42))
+            VehicleWidgetProvider.refreshAll(context)
+            WalkAwayNotifications.notifyEvent(context, "Walk-away lock failed", result.message)
+            Log.w(TAG, result.message)
+            WalkAwayStatus.error(context, result.message)
+        }
+    }
+
+    private suspend fun selectedVehicle(
+        repository: VehicleRepository,
+        preferencesManager: PreferencesManager
+    ): Vehicle? {
+        val selectedVin = preferencesManager.selectedVin.first().orEmpty()
+        val snapshot = preferencesManager.widgetVehicleSnapshot.first()
+
+        val vehicles = when (val vehiclesResult = repository.getVehicles()) {
+            is ApiResult.Success -> vehiclesResult.data
+            else -> emptyList()
+        }
+        if (vehicles.isNotEmpty()) {
+            return vehicles.find { it.vin == selectedVin }
+                ?: vehicles.find { it.vin == snapshot.vehicleVin }
+                ?: vehicles.firstOrNull()
+        }
+
+        val cachedVin = snapshot.vehicleVin.ifBlank { selectedVin }
+        if (cachedVin.isBlank()) return null
+
+        val cachedRegistrationId = snapshot.registrationId.ifBlank { snapshot.vehicleId }
+        return Vehicle(
+            vin = cachedVin,
+            vehicleIdentifier = snapshot.vehicleId,
+            enrollmentId = snapshot.vehicleId,
+            regId = cachedRegistrationId,
+            generation = snapshot.generation.ifBlank { "3" },
+            nickname = snapshot.vehicleName.takeIf { it.isNotBlank() && it != "BlueDeck" }.orEmpty(),
+            brandIndicator = snapshot.brandIndicator.ifBlank { "H" },
+            modelCode = snapshot.modelCode
+        )
+    }
+
+    private fun acceptedByBrand(vehicle: Vehicle): String = when (vehicle.brandIndicator.trim().uppercase()) {
+        "K" -> "Accepted by Kia"
+        "G" -> "Accepted by Genesis"
+        else -> "Accepted by Hyundai"
+    }
+
+    companion object {
+        private const val TAG = "WalkAwayLock"
+        private const val UNIQUE = "walk_away_lock"
+        private const val KEY_QUEUED_AT = "queued_at"
+        private const val NOTIFICATION_ID = 7104
+        private const val STALE_MS = 10 * 60_000L
+
+        fun enqueue(context: Context) {
+            val app = context.applicationContext
+            val request = OneTimeWorkRequestBuilder<WalkAwayLockWorker>()
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setInputData(workDataOf(KEY_QUEUED_AT to System.currentTimeMillis()))
+                .build()
+            try {
+                WorkManager.getInstance(app).enqueueUniqueWork(UNIQUE, ExistingWorkPolicy.REPLACE, request)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not queue the lock", e)
+                WalkAwayStatus.error(app, "Could not queue the lock: ${e.javaClass.simpleName}")
+                WalkAwayLockScheduler.markNotPending()
+            }
+        }
+
+        fun cancel(context: Context) {
+            runCatching { WorkManager.getInstance(context.applicationContext).cancelUniqueWork(UNIQUE) }
+        }
+    }
+}
