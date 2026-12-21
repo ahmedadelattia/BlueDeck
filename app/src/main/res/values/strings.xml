@@ -43,4 +43,10 @@
     <string name="widget_controls_description">Compact lock and unlock controls widget</string>
     <string name="google_drive_web_client_id">YOUR_WEB_CLIENT_ID</string>
     <string name="obd_diagnostics">OBD Diagnostics</string>
+    <string name="glance_status_label">BlueDeck status (Material You)</string>
+    <string name="glance_status_desc">Charge, range, lock state and quick buttons</string>
+    <string name="glance_charging_label">BlueDeck charging</string>
+    <string name="glance_charging_desc">Charge progress and time to your limit</string>
+    <string name="glance_snapshot_label">BlueDeck surround snapshot</string>
+    <string name="glance_snapshot_desc">The last surround view picture</string>
 </resources>

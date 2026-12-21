@@ -171,6 +171,43 @@
                 android:resource="@xml/widget_controls_info" />
         </receiver>
 
+        <!-- Material You (Glance) widgets -->
+        <receiver
+            android:name=".widget.glance.StatusGlanceReceiver"
+            android:exported="false"
+            android:label="@string/glance_status_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glance_status_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.glance.ChargingGlanceReceiver"
+            android:exported="false"
+            android:label="@string/glance_charging_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glance_charging_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.glance.SnapshotGlanceReceiver"
+            android:exported="false"
+            android:label="@string/glance_snapshot_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glance_snapshot_info" />
+        </receiver>
+
         <!-- Boot receiver for widget refresh -->
         <receiver
             android:name=".widget.BootReceiver"

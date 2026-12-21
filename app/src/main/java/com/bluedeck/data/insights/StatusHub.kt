@@ -15,8 +15,10 @@ import com.bluedeck.data.repository.VehicleRepository
  */
 object StatusHub {
     suspend fun onStatus(context: Context, preferences: PreferencesManager, repository: VehicleRepository, vehicle: Vehicle, status: VehicleStatusData) {
-        if (preferences.isDemoMode()) return
         val app = context.applicationContext
+        runCatching { ChargeLive.record(app, status) }
+        runCatching { com.bluedeck.widget.glance.GlanceWidgets.updateAll(app) }
+        if (preferences.isDemoMode()) return
         runCatching { ChargeLogger.onStatus(app, vehicle, status) }
         runCatching { ParkedMonitor.onStatus(app, vehicle, status) }
         runCatching { PlaceWatch.onStatus(app, vehicle, status) }

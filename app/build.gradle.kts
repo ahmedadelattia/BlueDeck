@@ -162,6 +162,10 @@ dependencies {
         exclude(group = "org.apache.httpcomponents")
     }
 
+    // Glance: Material You home screen widgets (the older RemoteViews widgets stay)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.glance.material3)
+
     debugImplementation(libs.androidx.ui.tooling)
 
     testImplementation(libs.junit)
