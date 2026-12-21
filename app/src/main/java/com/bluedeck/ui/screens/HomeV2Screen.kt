@@ -454,6 +454,8 @@ private fun HomeV2Body(
                     if (featureCaps?.showDigitalKey != false) {
                         HomeRow(Icons.Filled.Key, "Digital key", null, onNavigateToDigitalKey)
                     }
+                    val insightsNav = com.bluedeck.ui.car3d.LocalCarNav.current
+                    if (isEV) HomeRow(Icons.Filled.Insights, "Insights", "Trips, charging, battery and places") { insightsNav?.navigate("insights") }
                     HomeRow(Icons.Filled.Speed, "OBD logs", null, onNavigateToObd)
                     HomeRow(
                         Icons.Filled.PlayCircle,

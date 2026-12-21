@@ -53,6 +53,7 @@ class StatusPollWorker @AssistedInject constructor(
                     result.data.reportedAtMillis?.let { preferences.recordCarReport(it) }
                     preferences.cacheWidgetSnapshot(buildWidgetSnapshot(applicationContext, vehicle, result.data, "Tap to open app"))
                     VehicleWidgetProvider.refreshAll(applicationContext)
+                    com.bluedeck.data.insights.StatusHub.onStatus(applicationContext, preferences, repository, vehicle, result.data)
                     alertInMinutes = UnlockWatch.onStatus(applicationContext, preferences, result.data)
                     ChargeWatch.onStatus(applicationContext, preferences, result.data)?.let { c ->
                         alertInMinutes = minOf(alertInMinutes ?: c, c)

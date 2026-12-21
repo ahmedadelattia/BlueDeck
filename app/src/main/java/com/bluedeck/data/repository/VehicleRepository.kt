@@ -124,6 +124,26 @@ class VehicleRepository @Inject constructor(
         }
     }
 
+    /** The EV trip log endpoint is only known for US Hyundai. */
+    suspend fun supportsTripLog(): Boolean = !preferencesManager.isDemoMode() && currentRegion() == Region.US_HYUNDAI
+
+    /** Raw JSON of Hyundai's EV trip log (US Hyundai). Counted against the daily request budget. */
+    suspend fun getEvTripDetails(vin: String, registrationId: String, generation: String, brandIndicator: String): Result<String> {
+        if (!supportsTripLog()) return Result.Error("The trip log is only available for US Hyundai")
+        countRequest("Trip log")
+        return try {
+            val username = getUsername()
+            val response = getApiService().getEvTripDetails(
+                accessToken = getToken(), username = username, userId = username, vin = vin, appCloudVin = vin,
+                registrationId = registrationId, gen = generation, brandIndicator = brandIndicator
+            )
+            if (response.isSuccessful) Result.Success(response.body()?.string().orEmpty())
+            else Result.Error("Trip log fetch failed (${response.code()})", response.code())
+        } catch (e: Exception) {
+            Result.Error(e.message ?: "Network error")
+        }
+    }
+
     private fun rememberCanadaCommandCooldown(vehicleId: String) {
         canadaCommandCooldownUntilMs[vehicleId] = System.currentTimeMillis() + CANADA_COMMAND_COOLDOWN_MS
     }

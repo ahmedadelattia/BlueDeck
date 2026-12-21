@@ -48,6 +48,10 @@ internal object CommandNotifications {
     fun notifyCharging(context: Context, title: String, text: String) = post(context, "charging_alerts", "Charging",
         "Tells you when charging starts, finishes or stops", 7121, title, text)
 
+    /** Generic quiet alert for the insight features (parked monitor, places). Own id per kind so alerts don't stack. */
+    fun notifyAlert(context: Context, channelId: String, channelName: String, channelDesc: String, id: Int, title: String, text: String) =
+        post(context, channelId, channelName, channelDesc, id, title, text)
+
     private fun post(context: Context, channelId: String, channelName: String, channelDesc: String, id: Int, title: String, text: String, onTap: PendingIntent? = null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

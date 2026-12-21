@@ -24,6 +24,7 @@ import androidx.navigation.compose.NavHost
 import com.bluedeck.ui.car3d.carComposable
 import com.bluedeck.ui.car3d.LocalCarNav
 import androidx.navigation.compose.rememberNavController
+import com.bluedeck.ui.navigation.insightsGraph
 import com.bluedeck.ui.screens.BiometricUnlockScreen
 import com.bluedeck.ui.screens.ControlsScreen
 import com.bluedeck.ui.screens.HomeV2Screen
@@ -404,6 +405,8 @@ class MainActivity : FragmentActivity() {
                                     onNavigateBack = { navController.popBackStack() }
                                 )
                             }
+
+                            insightsGraph(navController, vehicleViewModel)
                         }
                         }
 

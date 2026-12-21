@@ -194,6 +194,11 @@
             android:name=".automation.WalkAwayLockAlarmReceiver"
             android:exported="false" />
 
+        <!-- Stop charging button on the live charging notification. Not exported. -->
+        <receiver
+            android:name=".automation.ChargeActionReceiver"
+            android:exported="false" />
+
         <service
             android:name=".automation.WalkAwayBluetoothMonitorService"
             android:exported="false"

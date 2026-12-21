@@ -50,7 +50,13 @@ interface ObdSampleDao {
 
     @Query("SELECT * FROM obd_samples WHERE sessionId = :sessionId ORDER BY timestamp ASC")
     fun observeForSession(sessionId: Long): Flow<List<ObdSampleEntity>>
+
+    /** Every logged state-of-health reading, oldest first, for the battery health trend. */
+    @Query("SELECT timestamp AS ts, tractionSoh AS soh FROM obd_samples WHERE tractionSoh IS NOT NULL ORDER BY timestamp ASC")
+    suspend fun sohSeries(): List<SohPoint>
 }
+
+data class SohPoint(val ts: Long, val soh: Double)
 
 @Dao
 interface ObdCellSnapshotDao {

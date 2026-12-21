@@ -403,6 +403,7 @@ class VehicleViewModel @Inject constructor(
                     listOfNotNull(unlockIn, chargeIn).minOrNull()
                         ?.let { com.bluedeck.data.poll.StatusPollWorker.checkIn(appContext, it) }
                     cacheStatusForWidget(vehicle, status, "Updated from BlueDeck")
+                    com.bluedeck.data.insights.StatusHub.onStatus(appContext, preferencesManager, repository, vehicle, result.data)
                     repository.mergeSeatConfigurations(vehicle).let { merged ->
                         if (merged.seatConfigurations != vehicle.seatConfigurations) {
                             _selectedVehicle.value = merged
