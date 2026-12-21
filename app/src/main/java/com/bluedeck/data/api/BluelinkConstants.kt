@@ -41,8 +41,9 @@ object BluelinkConstants {
 class ApiClient(private val baseUrl: String = BluelinkConstants.BASE_URL_US_HYUNDAI) {
 
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BODY
-    }
+        // Bodies carry passwords, tokens and locations: only in debug builds, never in a release.
+        level = if (com.bluedeck.BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BODY else HttpLoggingInterceptor.Level.NONE
+    }.also { it.redactHeader("Authorization"); it.redactHeader("Cookie"); it.redactHeader("Set-Cookie"); it.redactHeader("clientSecret"); it.redactHeader("client_secret"); it.redactHeader("pAuth"); it.redactHeader("pin"); it.redactHeader("accessToken"); it.redactHeader("refreshToken"); it.redactHeader("blueLinkServicesPin"); it.redactHeader("username"); it.redactHeader("password"); it.redactHeader("vin"); it.redactHeader("registrationId") }
 
     private val okHttpClient = OkHttpClient.Builder()
         .addInterceptor(loggingInterceptor)

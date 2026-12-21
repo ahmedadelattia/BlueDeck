@@ -69,7 +69,10 @@ internal fun baseOkHttpBuilder(
         .writeTimeout(BluelinkConstants.TIMEOUT_SECONDS, TimeUnit.SECONDS)
     if (logging) {
         builder.addInterceptor(
-            HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BODY }
+            HttpLoggingInterceptor().apply {
+                // Bodies carry passwords, tokens and locations: only in debug builds, never in a release.
+                level = if (com.bluedeck.BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BODY else HttpLoggingInterceptor.Level.NONE
+            }.also { it.redactHeader("Authorization"); it.redactHeader("Cookie"); it.redactHeader("Set-Cookie"); it.redactHeader("clientSecret"); it.redactHeader("client_secret"); it.redactHeader("pAuth"); it.redactHeader("pin"); it.redactHeader("accessToken"); it.redactHeader("refreshToken"); it.redactHeader("blueLinkServicesPin"); it.redactHeader("username"); it.redactHeader("password"); it.redactHeader("vin"); it.redactHeader("registrationId") }
         )
     }
     cookieJar?.let { builder.cookieJar(it) }

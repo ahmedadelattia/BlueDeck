@@ -77,7 +77,7 @@ class WalkAwayLockAlarmReceiver : BroadcastReceiver() {
                         "Walk-away lock sent",
                         "Lock command accepted for ${vehicle.nickname.ifBlank { deviceName }}."
                     )
-                    Log.i(TAG, "Walk-away lock succeeded for ${vehicle.vin}")
+                    Log.i(TAG, "Walk-away lock succeeded")
                     command
                 }
                 is Result.Error -> {
