@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.bluedeck.data.models.EVStatus
 import com.bluedeck.data.models.Vehicle
 import com.bluedeck.data.models.VehicleStatusData
@@ -141,6 +142,7 @@ private fun HomeV2Body(
     val featureCaps = remember(selectedVehicle, region) { selectedVehicle?.resolveCapabilities(region) }
     val context = LocalContext.current
     val vin = selectedVehicle?.vin
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
 
     val lastRefresh by vehicleViewModel.lastStatusRefresh.collectAsStateWithLifecycle(initialValue = 0L)
     val statusError by vehicleViewModel.statusError.collectAsStateWithLifecycle()
@@ -174,9 +176,12 @@ private fun HomeV2Body(
     LaunchedEffect(vin) {
         if (vin == null) return@LaunchedEffect
         vehicleViewModel.refreshStatus(forceFromServer = false)
-        while (true) {
-            delay(HOME_REFRESH_MS)
-            vehicleViewModel.refreshStatus(forceFromServer = false)
+        // Keep reading Hyundai's copy only while the app is on screen, and slow down as the daily request budget runs low.
+        lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                delay((HOME_REFRESH_MS * com.bluedeck.data.budget.RequestBudget.pollDelayFactor(context)).toLong())
+                vehicleViewModel.refreshStatus(forceFromServer = false)
+            }
         }
     }
 

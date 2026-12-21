@@ -68,12 +68,19 @@ import com.bluedeck.ui.components.ToggleControlRow
 import com.bluedeck.ui.theme.*
 import com.bluedeck.viewmodel.CommandStatus
 import com.bluedeck.viewmodel.VehicleViewModel
+import kotlinx.coroutines.launch
 
 private val LocationMaxWidth = 560.dp
 
 /** "320 ft", "0.4 mi" or "850 m", "2.3 km": by the phone's region. */
+private val LocalDistanceUnit = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }
+
+/** The app's distance setting (Settings, Preferences) when it is set; otherwise the phone's region. */
+@Composable
 private fun distanceLabel(meters: Float): String {
-    val imperial = java.util.Locale.getDefault().country in setOf("US", "LR", "MM", "GB")
+    val unit = LocalDistanceUnit.current
+    val imperial = if (unit != null) !unit.equals("KM", ignoreCase = true)
+        else java.util.Locale.getDefault().country in setOf("US", "LR", "MM", "GB")
     return if (imperial) {
         val ft = meters * 3.28084f
         if (ft < 528f) "${(ft / 10).toInt() * 10} ft" else "%.1f mi".format(java.util.Locale.US, meters / 1609.344f)
@@ -82,9 +89,20 @@ private fun distanceLabel(meters: Float): String {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocationScreen(
+    vehicleViewModel: VehicleViewModel,
+    onNavigateBack: () -> Unit
+) {
+    val distanceUnit by vehicleViewModel.distanceUnit.collectAsStateWithLifecycle()
+    androidx.compose.runtime.CompositionLocalProvider(LocalDistanceUnit provides distanceUnit) {
+        LocationScreenContent(vehicleViewModel, onNavigateBack)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LocationScreenContent(
     vehicleViewModel: VehicleViewModel,
     onNavigateBack: () -> Unit
 ) {
@@ -173,7 +191,11 @@ fun LocationScreen(
                             Intent.ACTION_VIEW,
                             Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${coord.lat},${coord.lon}&travelmode=walking")
                         )
-                        try { context.startActivity(gm) } catch (_: android.content.ActivityNotFoundException) { context.startActivity(web) }
+                        try { context.startActivity(gm) } catch (_: android.content.ActivityNotFoundException) {
+                            try { context.startActivity(web) } catch (_: android.content.ActivityNotFoundException) {
+                                android.widget.Toast.makeText(context, "No maps app or browser found", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     }
                 )
                 Spacer(Modifier.height(8.dp))
@@ -182,7 +204,9 @@ fun LocationScreen(
                     onClick = {
                         val label = Uri.encode(vehicle?.displayName ?: "Vehicle")
                         val uri = Uri.parse("geo:${coord.lat},${coord.lon}?q=${coord.lat},${coord.lon}($label)")
-                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        try { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: android.content.ActivityNotFoundException) {
+                            android.widget.Toast.makeText(context, "No maps app found", android.widget.Toast.LENGTH_SHORT).show()
+                        }
                     }
                 )
                 Spacer(Modifier.height(12.dp))
@@ -341,15 +365,16 @@ private fun rememberPhoneLocation(): androidx.compose.runtime.State<android.loca
     return state
 }
 
-/** Compass heading of the phone in degrees from true north (null without a usable sensor). */
+/** Compass heading of the phone in degrees from true north (null without a usable sensor). Listens only while the screen is started. */
 @Composable
 private fun rememberHeading(phone: android.location.Location?): Float? {
     val context = LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var heading by remember { mutableStateOf<Float?>(null) }
     val declination = remember(phone?.latitude?.let { (it * 10).toInt() }, phone?.longitude?.let { (it * 10).toInt() }) {
         phone?.let { android.hardware.GeomagneticField(it.latitude.toFloat(), it.longitude.toFloat(), it.altitude.toFloat(), System.currentTimeMillis()).declination } ?: 0f
     }
-    DisposableEffect(context, declination) {
+    DisposableEffect(context, declination, lifecycleOwner) {
         val sm = context.getSystemService(android.content.Context.SENSOR_SERVICE) as android.hardware.SensorManager
         val sensor = sm.getDefaultSensor(android.hardware.Sensor.TYPE_ROTATION_VECTOR)
         val r = FloatArray(9); val r2 = FloatArray(9); val o = FloatArray(3)
@@ -357,10 +382,22 @@ private fun rememberHeading(phone: android.location.Location?): Float? {
         val l = object : android.hardware.SensorEventListener {
             override fun onSensorChanged(e: android.hardware.SensorEvent) {
                 android.hardware.SensorManager.getRotationMatrixFromVector(r, e.values)
-                // held upright (as when looking for a car) the camera axis is the way you face; flat, the top edge is
-                val upright = Math.abs(r[7]) > 0.7f
-                if (upright) android.hardware.SensorManager.remapCoordinateSystem(r, android.hardware.SensorManager.AXIS_X, android.hardware.SensorManager.AXIS_Z, r2)
-                android.hardware.SensorManager.getOrientation(if (upright) r2 else r, o)
+                // Held upright (as when looking for a car) the camera axis is the way you face, in portrait or landscape.
+                // Held flat, the top edge of the screen is, so the screen's rotation has to be applied.
+                val upright = Math.abs(r[8]) < 0.7f
+                if (upright) {
+                    android.hardware.SensorManager.remapCoordinateSystem(r, android.hardware.SensorManager.AXIS_X, android.hardware.SensorManager.AXIS_Z, r2)
+                } else {
+                    val rotation = runCatching { androidx.core.content.ContextCompat.getDisplayOrDefault(context).rotation }.getOrDefault(android.view.Surface.ROTATION_0)
+                    val (ax, ay) = when (rotation) {
+                        android.view.Surface.ROTATION_90 -> android.hardware.SensorManager.AXIS_Y to android.hardware.SensorManager.AXIS_MINUS_X
+                        android.view.Surface.ROTATION_180 -> android.hardware.SensorManager.AXIS_MINUS_X to android.hardware.SensorManager.AXIS_MINUS_Y
+                        android.view.Surface.ROTATION_270 -> android.hardware.SensorManager.AXIS_MINUS_Y to android.hardware.SensorManager.AXIS_X
+                        else -> android.hardware.SensorManager.AXIS_X to android.hardware.SensorManager.AXIS_Y
+                    }
+                    android.hardware.SensorManager.remapCoordinateSystem(r, ax, ay, r2)
+                }
+                android.hardware.SensorManager.getOrientation(r2, o)
                 val deg = ((Math.toDegrees(o[0].toDouble()).toFloat() + declination) + 360f) % 360f
                 val prev = smooth
                 // low-pass on the circle so the arrow doesn't jitter
@@ -372,8 +409,16 @@ private fun rememberHeading(phone: android.location.Location?): Float? {
             }
             override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) = Unit
         }
-        if (sensor != null) sm.registerListener(l, sensor, android.hardware.SensorManager.SENSOR_DELAY_UI)
-        onDispose { sm.unregisterListener(l) }
+        var on = false
+        fun start() { if (!on && sensor != null) { sm.registerListener(l, sensor, android.hardware.SensorManager.SENSOR_DELAY_UI); on = true } }
+        fun stop() { if (on) { sm.unregisterListener(l); on = false; smooth = null } }
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_START) start()
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) stop()
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        start()
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs); stop() }
     }
     return heading
 }
@@ -387,9 +432,18 @@ private fun CarCompass(phone: android.location.Location, lat: Double, lon: Doubl
     val dist = res[0]
     val bearing = (res[1] + 360f) % 360f
     val rel = heading?.let { (bearing - it + 360f) % 360f }
+    // An unwrapped angle (it may pass 360 or go below 0), so the arrow always turns the short way round.
+    var unwrapped by remember { mutableStateOf(rel ?: 0f) }
+    LaunchedEffect(rel) {
+        val target = rel ?: return@LaunchedEffect
+        val current = ((unwrapped % 360f) + 360f) % 360f
+        var d = target - current
+        if (d > 180f) d -= 360f
+        if (d < -180f) d += 360f
+        unwrapped += d
+    }
     val animRel by androidx.compose.animation.core.animateFloatAsState(
-        // take the short way round
-        targetValue = rel ?: 0f, animationSpec = androidx.compose.animation.core.tween(120), label = "arrow"
+        targetValue = unwrapped, animationSpec = androidx.compose.animation.core.tween(120), label = "arrow"
     )
     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -942,7 +996,9 @@ private fun saveSurroundImage(context: android.content.Context, bmp: android.gra
     val cr = context.contentResolver
     val uri = cr.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
     return try {
-        cr.openOutputStream(uri)?.use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+        // no stream, or a failed compress, is a failed save: never mark a half-written entry as done
+        val written = cr.openOutputStream(uri)?.use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) } ?: false
+        if (!written) { cr.delete(uri, null, null); return null }
         values.clear(); values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0); cr.update(uri, values, null, null)
         uri
     } catch (e: Exception) { cr.delete(uri, null, null); null }
@@ -968,8 +1024,18 @@ private fun SurroundImages(snap: SurroundViewSnapshot) {
     var viewing by remember { mutableStateOf<Pair<String, android.graphics.Bitmap>?>(null) }
     // one saved copy per image, so Save then Open doesn't make two files
     val saved = remember(snap) { mutableMapOf<String, Uri>() }
-    fun save(label: String, bmp: android.graphics.Bitmap): Uri? =
-        saved[label] ?: saveSurroundImage(context, bmp, label, snap.capturedAtMillis)?.also { saved[label] = it }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    /** Writes the JPEG off the main thread, then reports the uri (or null) back on it. */
+    fun save(label: String, bmp: android.graphics.Bitmap, done: (Uri?) -> Unit) {
+        saved[label]?.let { done(it); return }
+        scope.launch {
+            val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                saveSurroundImage(context, bmp, label, snap.capturedAtMillis)
+            }
+            if (uri != null) saved[label] = uri
+            done(uri)
+        }
+    }
     fun toast(t: String) = android.widget.Toast.makeText(context, t, android.widget.Toast.LENGTH_SHORT).show()
 
     @Composable
@@ -1000,8 +1066,15 @@ private fun SurroundImages(snap: SurroundViewSnapshot) {
         ActionButton(
             label = "Save all to Photos", icon = Icons.Filled.Download, primary = false,
             onClick = {
-                val n = all.count { (l, b) -> save(l, b) != null }
-                toast(if (n > 0) "Saved $n photo${if (n == 1) "" else "s"} to Pictures/BlueDeck" else "Saving needs Android 10 or newer")
+                var n = 0
+                var left = all.size
+                all.forEach { (l, b) ->
+                    save(l, b) { uri ->
+                        if (uri != null) n++
+                        left--
+                        if (left == 0) toast(if (n > 0) "Saved $n photo${if (n == 1) "" else "s"} to Pictures/BlueDeck" else "Couldn't save the photos (Android 10 or newer is needed)")
+                    }
+                }
             }
         )
     }
@@ -1038,23 +1111,24 @@ private fun SurroundImages(snap: SurroundViewSnapshot) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Surface(onClick = {
-                        toast(if (save(label, bmp) != null) "Saved to Pictures/BlueDeck" else "Saving needs Android 10 or newer")
+                        save(label, bmp) { toast(if (it != null) "Saved to Pictures/BlueDeck" else "Couldn't save the photo (Android 10 or newer is needed)") }
                     }, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                         Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.Download, null, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Save")
                         }
                     }
                     Surface(onClick = {
-                        val uri = save(label, bmp)
-                        if (uri == null) toast("Opening needs Android 10 or newer")
-                        else try {
-                            context.startActivity(
-                                Intent.createChooser(
-                                    Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                                    "Open with"
+                        save(label, bmp) { uri ->
+                            if (uri == null) toast("Couldn't open the photo (Android 10 or newer is needed)")
+                            else try {
+                                context.startActivity(
+                                    Intent.createChooser(
+                                        Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                                        "Open with"
+                                    )
                                 )
-                            )
-                        } catch (_: android.content.ActivityNotFoundException) { toast("No app can open photos") }
+                            } catch (_: android.content.ActivityNotFoundException) { toast("No app can open photos") }
+                        }
                     }, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
                         Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.PhotoLibrary, null, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Open")
