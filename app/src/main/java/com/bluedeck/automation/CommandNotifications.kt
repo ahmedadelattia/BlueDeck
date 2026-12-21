@@ -49,8 +49,8 @@ internal object CommandNotifications {
         "Tells you when charging starts, finishes or stops", 7121, title, text)
 
     /** Generic quiet alert for the insight features (parked monitor, places). Own id per kind so alerts don't stack. */
-    fun notifyAlert(context: Context, channelId: String, channelName: String, channelDesc: String, id: Int, title: String, text: String) =
-        post(context, channelId, channelName, channelDesc, id, title, text)
+    fun notifyAlert(context: Context, channelId: String, channelName: String, channelDesc: String, id: Int, title: String, text: String, onTap: PendingIntent? = null) =
+        post(context, channelId, channelName, channelDesc, id, title, text, onTap)
 
     private fun post(context: Context, channelId: String, channelName: String, channelDesc: String, id: Int, title: String, text: String, onTap: PendingIntent? = null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

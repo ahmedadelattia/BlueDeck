@@ -21,3 +21,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "BlueDeck"
 include(":app")
+include(":wear")

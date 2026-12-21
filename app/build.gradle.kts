@@ -166,6 +166,9 @@ dependencies {
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
 
+    // Wear OS companion: Data Layer to the watch app (tokens never leave the phone)
+    implementation(libs.play.services.wearable)
+
     debugImplementation(libs.androidx.ui.tooling)
 
     testImplementation(libs.junit)

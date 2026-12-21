@@ -18,6 +18,7 @@ object StatusHub {
         val app = context.applicationContext
         runCatching { ChargeLive.record(app, status) }
         runCatching { com.bluedeck.widget.glance.GlanceWidgets.updateAll(app) }
+        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.bluedeck.wear.WearBridge.publish(app, status, vehicle.displayName) } }
         if (preferences.isDemoMode()) return
         runCatching { ChargeLogger.onStatus(app, vehicle, status) }
         runCatching { ParkedMonitor.onStatus(app, vehicle, status) }

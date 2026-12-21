@@ -291,6 +291,16 @@
             android:taskAffinity=""
             android:theme="@style/Theme.BlueDeck.Transparent" />
 
+        <!-- Commands from the paired watch app. Play services binds it; it must be exported for that. -->
+        <service
+            android:name=".wear.WearCommandService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/bluedeck/cmd/" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".automation.WalkAwayBluetoothMonitorService"
             android:exported="false"
