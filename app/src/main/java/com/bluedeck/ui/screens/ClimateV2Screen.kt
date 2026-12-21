@@ -76,7 +76,9 @@ private class Confirm(val title: String, val message: String, val label: String,
 fun ClimateV2Screen(
     vehicleViewModel: VehicleViewModel,
     onBack: () -> Unit,
-    onNavigateToSeatPresets: () -> Unit
+    onNavigateToSeatPresets: () -> Unit,
+    /** Shown beside Home on an unfolded phone: no back arrow, and the flat top-down photo instead of the shared 3D car (Home owns that). */
+    embedded: Boolean = false
 ) {
     val vehicle by vehicleViewModel.selectedVehicle.collectAsStateWithLifecycle()
     val status by vehicleViewModel.vehicleStatus.collectAsStateWithLifecycle()
@@ -158,7 +160,7 @@ fun ClimateV2Screen(
             TopAppBar(
                 title = { Text("Climate") },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    if (!embedded) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
@@ -248,6 +250,7 @@ fun ClimateV2Screen(
                     editable = editable,
                     place = CarPlacement(k, cx, cy),
                     sheetHeight = sheetHeight,
+                    show3d = !embedded,
                     onSeat = { i ->
                         when (i) {
                             0 -> driver = next(driver, caps?.driver)
@@ -405,6 +408,7 @@ internal fun ClimateCar(
     editable: Boolean,
     place: CarPlacement,
     sheetHeight: androidx.compose.ui.unit.Dp = 0.dp,
+    show3d: Boolean = true,
     onSeat: (Int) -> Unit,
     onWheel: () -> Unit
 ) {
@@ -417,8 +421,8 @@ internal fun ClimateCar(
     }
     // Same shared 3D car as Home and Status: it glides in, drops its roof and settles on this photo's
     // footprint, then the photo takes over. Seat glows and tap targets stay on top either way.
-    val photoAlpha = if (com.bluedeck.ui.car3d.Car3DHost.ready) 0f else 1f
-    LaunchedEffect(photo) { com.bluedeck.ui.car3d.Car3DHost.setPhoto(photo) }
+    val photoAlpha = if (show3d && com.bluedeck.ui.car3d.Car3DHost.ready) 0f else 1f
+    LaunchedEffect(photo) { if (show3d) com.bluedeck.ui.car3d.Car3DHost.setPhoto(photo) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val bw = maxWidth.value
         val bh = maxHeight.value
@@ -433,7 +437,7 @@ internal fun ClimateCar(
                 )
             }
         }
-        if (bw > 0f && bh > 0f) com.bluedeck.ui.car3d.Car3DView(
+        if (show3d && bw > 0f && bh > 0f) com.bluedeck.ui.car3d.Car3DView(
             com.bluedeck.ui.car3d.Car3DConfig(
                 view = "top",
                 frame = com.bluedeck.ui.car3d.Car3DFrame(place.x / bw, place.y / bh, TOP_W * place.k / bw, TOP_H * place.k / bh),

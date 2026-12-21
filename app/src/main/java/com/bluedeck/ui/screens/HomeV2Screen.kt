@@ -98,7 +98,36 @@ fun HomeV2Screen(
     onNavigateToDigitalKey: () -> Unit,
     onNavigateToObd: () -> Unit,
     onNavigateToRecentCommands: () -> Unit,
-    onNavigateToRemoteStart: () -> Unit
+    onNavigateToRemoteStart: () -> Unit,
+    /** Unfolded layout: this is the left pane and Climate sits beside it, so its row is left out and the hero is sized for a narrow column. */
+    twoPane: Boolean = false
+) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalTwoPane provides twoPane) { HomeV2Body(
+    vehicleViewModel, onNavigateToControls, onNavigateToClimate, onNavigateToStatus, onNavigateToSettings, onNavigateToEVCharging,
+    onNavigateToLocation, onNavigateToValetMode, onNavigateToDriverProfiles, onNavigateToSurroundView, onNavigateToDigitalKey,
+    onNavigateToObd, onNavigateToRecentCommands, onNavigateToRemoteStart, twoPane) }
+}
+
+internal val LocalTwoPane = androidx.compose.runtime.compositionLocalOf { false }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeV2Body(
+    vehicleViewModel: VehicleViewModel,
+    onNavigateToControls: () -> Unit,
+    onNavigateToClimate: () -> Unit,
+    onNavigateToStatus: () -> Unit,
+    onNavigateToSettings: () -> Unit,
+    onNavigateToEVCharging: () -> Unit,
+    onNavigateToLocation: () -> Unit,
+    onNavigateToValetMode: () -> Unit,
+    onNavigateToDriverProfiles: () -> Unit,
+    onNavigateToSurroundView: () -> Unit,
+    onNavigateToDigitalKey: () -> Unit,
+    onNavigateToObd: () -> Unit,
+    onNavigateToRecentCommands: () -> Unit,
+    onNavigateToRemoteStart: () -> Unit,
+    twoPane: Boolean
 ) {
     val vehicles by vehicleViewModel.vehicles.collectAsStateWithLifecycle()
     val selectedVehicle by vehicleViewModel.selectedVehicle.collectAsStateWithLifecycle()
@@ -392,7 +421,7 @@ fun HomeV2Screen(
                             if (status == null) null else if (locked) "Locked" else "Unlocked",
                             onNavigateToControls
                         )
-                        HomeRow(
+                        if (!twoPane) HomeRow(
                             Icons.Filled.Thermostat, "Climate",
                             climateSubtitle(status, climateOn, temperatureUnit),
                             onNavigateToClimate
@@ -701,7 +730,7 @@ internal fun HeroCar(
     val description = "${vehicle?.displayName ?: "Vehicle"} image." + if (onChoosePaint != null) " Long press to change paint." else ""
 
     androidx.compose.foundation.layout.BoxWithConstraints(
-        Modifier.fillMaxWidth().height(if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 280.dp else 236.dp)
+        Modifier.fillMaxWidth().height(if (!LocalTwoPane.current && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) 280.dp else 236.dp)
             .then(if (onChoosePaint != null) Modifier.combinedClickable(onClick = {}, onLongClick = onChoosePaint) else Modifier),
         contentAlignment = Alignment.Center
     ) {

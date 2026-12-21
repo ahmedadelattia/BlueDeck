@@ -6,6 +6,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -250,7 +251,41 @@ class MainActivity : FragmentActivity() {
                             }
 
                             carComposable("dashboard") {
-                                HomeV2Screen(
+                                // Unfolded (or any wide window): Home on the left, Climate beside it.
+                                if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600) {
+                                    androidx.compose.foundation.layout.Row(androidx.compose.ui.Modifier.fillMaxSize()) {
+                                        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(0.42f).fillMaxHeight()) {
+                                            HomeV2Screen(
+                                    vehicleViewModel = vehicleViewModel,
+                                    onNavigateToControls = { navController.navigate("controls") },
+                                    onNavigateToClimate = { navController.navigate("climate_v2") },
+                                    onNavigateToStatus = { navController.navigate("status") },
+                                    onNavigateToSettings = { navController.navigate("settings") },
+                                    onNavigateToEVCharging = { navController.navigate("ev_charging") },
+                                    onNavigateToLocation = { navController.navigate("location") },
+                                    onNavigateToValetMode = { navController.navigate("valet_mode") },
+                                    onNavigateToDriverProfiles = { navController.navigate("driver_profiles") },
+                                    onNavigateToSurroundView = { navController.navigate("surround_view") },
+                                    onNavigateToDigitalKey = { navController.navigate("digital_key") },
+                                    onNavigateToObd = { navController.navigate("obd_diagnostics") },
+                                    onNavigateToRecentCommands = { navController.navigate("recent_commands") },
+                                    onNavigateToRemoteStart = { navController.navigate("remote_start") }
+                                ,
+                                        twoPane = true
+                                    )
+                                        }
+                                        androidx.compose.material3.VerticalDivider()
+                                        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(0.58f).fillMaxHeight()) {
+                                            ClimateV2Screen(
+                                                vehicleViewModel = vehicleViewModel,
+                                                onBack = {},
+                                                onNavigateToSeatPresets = { navController.navigate("climate_presets") },
+                                                embedded = true
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    HomeV2Screen(
                                     vehicleViewModel = vehicleViewModel,
                                     onNavigateToControls = { navController.navigate("controls") },
                                     onNavigateToClimate = { navController.navigate("climate_v2") },
@@ -266,6 +301,8 @@ class MainActivity : FragmentActivity() {
                                     onNavigateToRecentCommands = { navController.navigate("recent_commands") },
                                     onNavigateToRemoteStart = { navController.navigate("remote_start") }
                                 )
+                            
+                                }
                             }
 
                             carComposable("recent_commands") {
