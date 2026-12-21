@@ -200,6 +200,59 @@
             android:exported="false" />
 
         <service
+            android:name=".tiles.LockTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_widget_lock"
+            android:label="Lock"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".tiles.UnlockTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_widget_lock_open"
+            android:label="Unlock"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".tiles.ClimateTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_climate"
+            android:label="Climate"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".tiles.ChargeTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_charge"
+            android:label="Battery"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Invisible host for tile and shortcut commands. Not exported. -->
+        <activity
+            android:name=".tiles.QuickActionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.BlueDeck.Transparent" />
+
+        <service
             android:name=".automation.WalkAwayBluetoothMonitorService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />

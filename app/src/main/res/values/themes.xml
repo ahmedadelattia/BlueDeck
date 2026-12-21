@@ -11,4 +11,12 @@
         <item name="windowSplashScreenAnimatedIcon">@drawable/bluedeck_splash_icon</item>
         <item name="postSplashScreenTheme">@style/Theme.BlueDeck</item>
     </style>
+
+    <!-- Invisible host for the biometric prompt when a tile or shortcut starts a command. -->
+    <style name="Theme.BlueDeck.Transparent" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

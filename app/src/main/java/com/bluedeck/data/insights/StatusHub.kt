@@ -22,5 +22,6 @@ object StatusHub {
         runCatching { PlaceWatch.onStatus(app, vehicle, status) }
         runCatching { LiveChargeNotification.update(app, status) }
         runCatching { TripSync.maybeSync(app, repository, vehicle, status) }
+        runCatching { com.bluedeck.tiles.ChargeTileService.requestRefresh(app) }
     }
 }
