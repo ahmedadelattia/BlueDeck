@@ -435,6 +435,7 @@ private fun CarMap(lat: Double, lon: Double, phone: android.location.Location?, 
     val camera = com.google.maps.android.compose.rememberCameraPositionState {
         position = com.google.android.gms.maps.model.CameraPosition.fromLatLngZoom(carPos, 17f)
     }
+    val places = remember { com.bluedeck.data.insights.Places.list(context) }
     var mapLoaded by remember { mutableStateOf(false) }
     // the camera follows the car if it moves, but never fights the user's own panning
     LaunchedEffect(lat, lon) { if (mapLoaded) camera.animate(com.google.android.gms.maps.CameraUpdateFactory.newLatLng(carPos)) }
@@ -482,6 +483,16 @@ private fun CarMap(lat: Double, lon: Double, phone: android.location.Location?, 
             ),
             onMapLoaded = { mapLoaded = true }
         ) {
+            // saved places (home, work, custom) as thin circles; drawn only when some are set
+            places.forEach { pl ->
+                com.google.maps.android.compose.Circle(
+                    center = com.google.android.gms.maps.model.LatLng(pl.lat, pl.lon),
+                    radius = pl.radiusM.toDouble(),
+                    strokeColor = androidx.compose.ui.graphics.Color(markerColor).copy(alpha = 0.8f),
+                    strokeWidth = 3f,
+                    fillColor = androidx.compose.ui.graphics.Color(markerColor).copy(alpha = 0.10f)
+                )
+            }
             // the car: a filled dot (the 3D car shrinks into it)
             com.google.maps.android.compose.Marker(
                 state = com.google.maps.android.compose.MarkerState(carPos),

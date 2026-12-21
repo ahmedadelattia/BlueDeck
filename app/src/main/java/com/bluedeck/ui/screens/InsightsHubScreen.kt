@@ -18,7 +18,10 @@ fun InsightsHubScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
             Column {
                 val rows = listOf(
                     Triple(Icons.Filled.Route, "Trips" to "Energy and efficiency per drive", "trips"),
-                    Triple(Icons.Filled.EvStation, "Charging history" to "Sessions, cost and efficiency", "charge_history")
+                    Triple(Icons.Filled.EvStation, "Charging history" to "Sessions, cost and efficiency", "charge_history"),
+                    Triple(Icons.Filled.BatteryAlert, "Parked battery" to "12V level and drain while parked", "parked"),
+                    Triple(Icons.Filled.MonitorHeart, "Battery health" to "State of health and projected range", "battery_health"),
+                    Triple(Icons.Filled.Place, "Places" to "Home, work and movement alerts", "places")
                 )
                 rows.forEachIndexed { i, (icon, text, route) ->
                     if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
