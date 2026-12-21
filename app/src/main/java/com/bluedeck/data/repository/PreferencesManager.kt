@@ -29,6 +29,9 @@ class PreferencesManager @Inject constructor(
 ) {
     private val dataStore = context.dataStore
 
+    /** Application context, for helpers (request budget, insights store) that live outside DataStore. */
+    fun appContext(): Context = context.applicationContext
+
     companion object {
         val ACCESS_TOKEN = stringPreferencesKey("access_token")
         val REFRESH_TOKEN = stringPreferencesKey("refresh_token")

@@ -341,11 +341,32 @@ class VehicleViewModel @Inject constructor(
         var data: VehicleStatusData? = null
         var error: String? = null
         var ok = false
+        // US Hyundai returns a transaction id with the accepted command. Asking Hyundai how that command went is
+        // cheaper than pulling the whole status each time; without an id (or if it can't be read) the old path runs.
+        var tid = repository.lastCommandTransactionId
+        var tidSucceeded = false
+        var pendingTicks = 0
         for ((index, wait) in waits.withIndex()) {
             if (wait > 0) delay(wait)
             elapsed += wait
             onTick(elapsed)
-            when (val r = refreshStatusInternal(vehicle, forceFromServer = index == 7, showLoading = false)) {
+            if (tid != null && !tidSucceeded) {
+                when (repository.checkCommandStatus(vehicle.vin, vehicle.regId, vehicle.generation, vehicle.brandIndicator, tid)) {
+                    VehicleRepository.CommandProgress.FAILED -> {
+                        error = "The car reported that the command failed"
+                        return PollOutcome(false, data, error)
+                    }
+                    VehicleRepository.CommandProgress.PENDING -> {
+                        if (++pendingTicks < 6) continue // still running; no need to read the full status yet
+                        tid = null
+                    }
+                    VehicleRepository.CommandProgress.UNKNOWN -> tid = null
+                    VehicleRepository.CommandProgress.SUCCESS -> tidSucceeded = true
+                }
+            }
+            // A forced (car-waking) pull is only the fallback when the command status could not be used.
+            val force = index == 7 && !tidSucceeded && tid == null
+            when (val r = refreshStatusInternal(vehicle, forceFromServer = force, showLoading = false)) {
                 is Result.Success -> { error = null; data = lastRawStatus ?: r.data; ok = done(data) }
                 is Result.Error -> error = r.message
                 else -> Unit

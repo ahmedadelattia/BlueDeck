@@ -69,7 +69,10 @@ class StatusPollWorker @AssistedInject constructor(
             // If an "unlocked for 15 minutes" alert is due sooner than the usual check, check then.
             // While charging, keep the 5-minute pace even when this run skipped its read.
             if (alertInMinutes == null && preferences.chargeState.first() == "charging") alertInMinutes = ChargeWatch.CHARGING_POLL_MINUTES
-            schedule(applicationContext, minOf(normal, alertInMinutes?.coerceAtLeast(1) ?: normal), replace = true)
+            // 12V-friendly mode stretches the background pace as the day's request budget runs low.
+            val factor = com.bluedeck.data.budget.RequestBudget.pollDelayFactor(applicationContext)
+            val stretched = (normal * factor).toLong().coerceAtLeast(normal)
+            schedule(applicationContext, minOf(stretched, alertInMinutes?.coerceAtLeast(1) ?: stretched), replace = true)
         }
         return Result.success()
     }

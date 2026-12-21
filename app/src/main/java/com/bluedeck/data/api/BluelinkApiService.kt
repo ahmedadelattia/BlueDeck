@@ -47,6 +47,30 @@ interface BluelinkApiService {
 
 
 
+    /** How a remote command is going, by the transaction id returned when it was accepted. Does not wake the car. */
+    @GET("ac/v2/rmt/getRunningStatus")
+    suspend fun getRunningStatus(
+        @Header("access_token") accessToken: String,
+        @Header("client_id") clientId: String = BluelinkConstants.CLIENT_ID,
+        @Header("username") username: String,
+        @Header("vin") vin: String,
+        @Header("APPCLOUD-VIN") appCloudVin: String,
+        @Header("bluelinkservicepin") servicePin: String = "",
+        @Header("registrationId") registrationId: String = "",
+        @Header("gen") gen: String = "3",
+        @Header("brandIndicator") brandIndicator: String = "H",
+        @Header("User-Agent") userAgent: String = "okhttp/3.12.0",
+        @Header("Language") language: String = "0",
+        @Header("to") to: String = "ISS",
+        @Header("from") from: String = "SPA",
+        @Header("encryptFlag") encryptFlag: String = "false",
+        @Header("offset") offset: String = "-5",
+        @Header("Host") host: String = BluelinkConstants.API_HOST,
+        @Header("tid") tid: String,
+        @Header("login_id") loginId: String,
+        @Header("service_type") serviceType: String = "REMOTE_POLL"
+    ): Response<ResponseBody>
+
     @GET("ac/v2/svm/getSVMDetails")
     suspend fun getSurroundViewDetails(
         @Header("access_token") accessToken: String,

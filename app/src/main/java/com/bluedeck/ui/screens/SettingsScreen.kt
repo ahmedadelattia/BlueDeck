@@ -95,7 +95,7 @@ fun SettingsScreen(
     androidx.activity.compose.BackHandler(enabled = page.isNotEmpty()) { page = "" }
     val pageTitle = when (page) {
         "account" -> "Account"; "appearance" -> "Appearance"; "preferences" -> "Preferences"
-        "automation" -> "Automation"; "diagnostics" -> "Diagnostics"; "about" -> "About"; else -> "Settings"
+        "automation" -> "Automation"; "requests" -> "Car requests"; "diagnostics" -> "Diagnostics"; "about" -> "About"; else -> "Settings"
     }
     var showRegionPicker by remember { mutableStateOf(false) }
     var showThemeModePicker by remember { mutableStateOf(false) }
@@ -169,6 +169,7 @@ fun SettingsScreen(
                     Triple("appearance", "Appearance", themeMode.label),
                     Triple("preferences", "Preferences", "Units, time, security"),
                     Triple("automation", "Automation", if (walkAwayLockEnabled) "Walk-away lock on" else "Walk-away lock off"),
+                    Triple("requests", "Car requests", com.bluedeck.data.budget.RequestBudget.load(context).let { "${it.count} of ${it.budget} today" }),
                     Triple("diagnostics", "Diagnostics", ""),
                     Triple("about", "About", "Version " + BuildConfig.VERSION_NAME)
                 )
@@ -195,6 +196,8 @@ fun SettingsScreen(
             }
 
             }
+
+            if (page == "requests") CarRequestsSection()
 
             if (page == "appearance") {
             // ── Appearance ────────────────────────────────────────────────────
@@ -774,7 +777,7 @@ fun SettingsRow(label: String, value: String, onClick: () -> Unit, hint: String?
 
 /** Whole row toggles; the switch is only the indicator. */
 @Composable
-private fun SwitchRow(label: String, hint: String?, checked: Boolean, onChecked: (Boolean) -> Unit, enabled: Boolean = true) {
+internal fun SwitchRow(label: String, hint: String?, checked: Boolean, onChecked: (Boolean) -> Unit, enabled: Boolean = true) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

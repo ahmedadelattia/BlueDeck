@@ -77,6 +77,53 @@ class VehicleRepository @Inject constructor(
         private val tokenRefreshMutex = Mutex()
     }
 
+    /** Counts one car-waking or live request against today's budget. Demo mode never counts. */
+    private suspend fun countRequest(kind: String) {
+        if (preferencesManager.isDemoMode()) return
+        com.bluedeck.data.budget.RequestBudget.record(preferencesManager.appContext(), kind)
+    }
+
+    /** Transaction id Hyundai US returned for the last accepted command, used to ask how that command went. */
+    @Volatile var lastCommandTransactionId: String? = null
+        private set
+
+    private fun captureTransactionId(response: retrofit2.Response<*>) {
+        lastCommandTransactionId = if (response.isSuccessful) {
+            listOf("tmsTid", "transactionId", "Xid").firstNotNullOfOrNull { response.headers()[it]?.takeIf { v -> v.isNotBlank() } }
+        } else null
+    }
+
+    enum class CommandProgress { SUCCESS, FAILED, PENDING, UNKNOWN }
+
+    /**
+     * US Hyundai: asks Hyundai how a command is going, by the transaction id it returned. This reads Hyundai's
+     * running-status record; it does not wake the car and is not counted against the request budget.
+     * UNKNOWN means the answer could not be read, so callers fall back to reading the cached status.
+     */
+    suspend fun checkCommandStatus(vin: String, registrationId: String, generation: String, brandIndicator: String, transactionId: String): CommandProgress {
+        if (preferencesManager.isDemoMode()) return CommandProgress.UNKNOWN
+        if (currentRegion() != Region.US_HYUNDAI) return CommandProgress.UNKNOWN
+        return try {
+            val username = getUsername()
+            val response = getApiService().getRunningStatus(
+                accessToken = getToken(), username = username, vin = vin, appCloudVin = vin,
+                servicePin = getServicePin(required = false), registrationId = registrationId,
+                gen = generation, brandIndicator = brandIndicator, tid = transactionId, loginId = username
+            )
+            if (!response.isSuccessful) return CommandProgress.UNKNOWN
+            val raw = response.body()?.string().orEmpty()
+            val status = (JsonParser.parseString(raw) as? JsonObject)?.stringOrNull("status")
+            when (status?.uppercase()) {
+                "SUCCESS" -> CommandProgress.SUCCESS
+                "ERROR", "FAILED", "FAIL" -> CommandProgress.FAILED
+                null, "" -> CommandProgress.UNKNOWN
+                else -> CommandProgress.PENDING
+            }
+        } catch (_: Exception) {
+            CommandProgress.UNKNOWN
+        }
+    }
+
     private fun rememberCanadaCommandCooldown(vehicleId: String) {
         canadaCommandCooldownUntilMs[vehicleId] = System.currentTimeMillis() + CANADA_COMMAND_COOLDOWN_MS
     }
@@ -447,6 +494,7 @@ class VehicleRepository @Inject constructor(
     }
 
     private fun validateEmptyCommandResponse(response: retrofit2.Response<ResponseBody>, actionName: String): Result<Unit> {
+        captureTransactionId(response)
         if (!response.isSuccessful) {
             return Result.Error("$actionName failed (${response.code()})", response.code())
         }
@@ -454,6 +502,7 @@ class VehicleRepository @Inject constructor(
     }
 
     private fun validateRawCommandResponse(response: retrofit2.Response<ResponseBody>, actionName: String): Result<Unit> {
+        captureTransactionId(response)
         val rawBody = try {
             response.body()?.string().orEmpty()
         } catch (_: Exception) {
@@ -3162,6 +3211,7 @@ class VehicleRepository @Inject constructor(
         generation: String = "3",
         brandIndicator: String = "H"
     ): Result<VehicleStatusData> {
+        if (forceRefresh) countRequest("Live refresh")
         if (preferencesManager.isDemoMode()) {
             val status = demoVehicleStore.getStatus(vin)
             preferencesManager.setLastStatusRefresh(System.currentTimeMillis())
@@ -3207,6 +3257,7 @@ class VehicleRepository @Inject constructor(
         generation: String = "3",
         brandIndicator: String = "H"
     ): Result<VehicleLocation> {
+        countRequest("Find my car")
         if (preferencesManager.isDemoMode()) {
             return Result.Success(demoVehicleStore.getLocation(vin))
         }
@@ -3247,6 +3298,7 @@ class VehicleRepository @Inject constructor(
         generation: String = "3",
         brandIndicator: String = "H"
     ): Result<Unit> {
+        countRequest("Lock")
         if (preferencesManager.isDemoMode()) {
             demoVehicleStore.lockDoors(vin)
             return Result.Success(Unit)
@@ -3306,6 +3358,7 @@ class VehicleRepository @Inject constructor(
         generation: String = "3",
         brandIndicator: String = "H"
     ): Result<Unit> {
+        countRequest("Unlock")
         if (preferencesManager.isDemoMode()) {
             demoVehicleStore.unlockDoors(vin)
             return Result.Success(Unit)
@@ -3377,6 +3430,7 @@ class VehicleRepository @Inject constructor(
         generation: String = "3",
         brandIndicator: String = "H"
     ): Result<Unit> {
+        countRequest("Remote start")
         if (preferencesManager.isDemoMode()) {
             demoVehicleStore.startClimate(
                 vin = vin,
@@ -3496,6 +3550,7 @@ class VehicleRepository @Inject constructor(
         generation: String = "3",
         brandIndicator: String = "H"
     ): Result<Unit> {
+        countRequest("Remote stop")
         if (preferencesManager.isDemoMode()) {
             demoVehicleStore.stopClimate(vin)
             return Result.Success(Unit)
@@ -3649,6 +3704,7 @@ class VehicleRepository @Inject constructor(
         generation: String = "3",
         brandIndicator: String = "H"
     ): Result<Unit> {
+        countRequest("Climate start")
         // Hyundai USA uses remote-start/preconditioning for cabin climate.
         // EVs go through /ac/v2/evc/fatc/start; gas vehicles through /ac/v2/rcs/rsc/start.
         // Seat heat/vent values use Hyundai's reported level codes:
@@ -3678,6 +3734,7 @@ class VehicleRepository @Inject constructor(
         generation: String = "3",
         brandIndicator: String = "H"
     ): Result<Unit> {
+        countRequest("Climate stop")
         // IONIQ EV climate preconditioning should stop through the EV FATC route.
         // The non-EV rsc/stop route returns unsupported for the IONIQ 9.
         return if (isEv) {
@@ -3716,6 +3773,7 @@ class VehicleRepository @Inject constructor(
         brandIndicator: String = "H",
         vehicleId: String = ""
     ): Result<Unit> {
+        countRequest("Charge start")
         if (preferencesManager.isDemoMode()) {
             demoVehicleStore.startCharging(vin)
             return Result.Success(Unit)
@@ -3780,6 +3838,7 @@ class VehicleRepository @Inject constructor(
         brandIndicator: String = "H",
         vehicleId: String = ""
     ): Result<Unit> {
+        countRequest("Charge stop")
         if (preferencesManager.isDemoMode()) {
             demoVehicleStore.stopCharging(vin)
             return Result.Success(Unit)
@@ -3979,6 +4038,7 @@ class VehicleRepository @Inject constructor(
         brandIndicator: String = "H",
         vehicleId: String = ""
     ): Result<Unit> {
+        countRequest("Charge schedule")
         if (preferencesManager.isDemoMode()) {
             demoVehicleStore.setChargingSchedule(
                 vin = vin,
@@ -4052,6 +4112,7 @@ class VehicleRepository @Inject constructor(
         generation: String = "3",
         brandIndicator: String = "H"
     ): Result<Unit> {
+        countRequest("Charge limit")
         if (preferencesManager.isDemoMode()) {
             val allowedTargets = setOf(50, 60, 70, 80, 90, 100)
             if (acTarget !in allowedTargets || dcTarget !in allowedTargets) {
@@ -4134,6 +4195,7 @@ class VehicleRepository @Inject constructor(
         generation: String = "3",
         brandIndicator: String = "H"
     ): Result<Unit> {
+        countRequest("Horn and lights")
         if (preferencesManager.isDemoMode()) {
             demoVehicleStore.hornAndLights(vin)
             return Result.Success(Unit)
@@ -4170,6 +4232,7 @@ class VehicleRepository @Inject constructor(
         generation: String = "3",
         brandIndicator: String = "H"
     ): Result<Unit> {
+        countRequest("Flash lights")
         if (preferencesManager.isDemoMode()) {
             demoVehicleStore.flashLights(vin)
             return Result.Success(Unit)
@@ -4222,6 +4285,7 @@ class VehicleRepository @Inject constructor(
         brandIndicator: String,
         onProgress: (String) -> Unit = {}
     ): Result<SurroundViewSnapshot> {
+        countRequest("Surround capture")
         if (preferencesManager.isDemoMode()) return Result.Error("Surround view isn't available in demo mode.")
         if (isKiaUsRegion() || isCanadaRegion() || isEuropeRegion() || isAustraliaRegion()) {
             return Result.Error("Surround view is only supported for Hyundai in the US so far.")
