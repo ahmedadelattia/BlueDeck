@@ -43,10 +43,16 @@ class WalkAwayLockWorker(context: Context, params: WorkerParameters) : Coroutine
                 return Result.success()
             }
             // Give the phone a moment to settle, then only lock if the car really is gone.
-            delay(SETTLE_MS)
+            // One channel can linger a while after the other drops, so look more than once before giving up.
             val address = PreferencesManager(app).walkAwayBluetoothAddress.first()
-            if (!address.isNullOrBlank() && CarLinkCheck.isConnected(app, address) == true) {
-                WalkAwayStatus.action(app, "Skipped: the car is still connected to the phone")
+            var connected = false
+            for (wait in SETTLE_WAITS_MS) {
+                delay(wait)
+                connected = !address.isNullOrBlank() && CarLinkCheck.isConnected(app, address) == true
+                if (!connected) break
+            }
+            if (connected) {
+                WalkAwayStatus.action(app, "Skipped: the car was still connected after 40 seconds")
                 return Result.success()
             }
             executeLock(app)
@@ -208,7 +214,7 @@ class WalkAwayLockWorker(context: Context, params: WorkerParameters) : Coroutine
         private const val KEY_QUEUED_AT = "queued_at"
         private const val NOTIFICATION_ID = 7104
         private const val STALE_MS = 10 * 60_000L
-        private const val SETTLE_MS = 8_000L
+        private val SETTLE_WAITS_MS = longArrayOf(8_000L, 12_000L, 20_000L)
 
         fun enqueue(context: Context) {
             val app = context.applicationContext
@@ -219,6 +225,7 @@ class WalkAwayLockWorker(context: Context, params: WorkerParameters) : Coroutine
                 .build()
             try {
                 WorkManager.getInstance(app).enqueueUniqueWork(UNIQUE, ExistingWorkPolicy.REPLACE, request)
+                WalkAwayStatus.action(app, "Queued: checking the car is gone, then locking")
             } catch (e: Exception) {
                 Log.w(TAG, "Could not queue the lock", e)
                 WalkAwayStatus.error(app, "Could not queue the lock: ${e.javaClass.simpleName}")

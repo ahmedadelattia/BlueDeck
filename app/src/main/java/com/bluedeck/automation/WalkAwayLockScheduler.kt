@@ -88,6 +88,8 @@ object WalkAwayLockScheduler {
         }
     }
 
+    fun isPending(): Boolean = synchronized(this) { pending }
+
     fun cancel(context: Context) {
         val appContext = context.applicationContext
         synchronized(this) {

@@ -70,10 +70,9 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
                 }
 
                 when (action) {
-                    BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                        Log.i(TAG, "Selected vehicle Bluetooth connected; cancelling pending lock")
-                        WalkAwayLockScheduler.cancel(context)
-                    }
+                    // A bare link coming up is not the owner coming back: the phone retries the car as it powers
+                    // down and the digital key connects on its own. Only calls or media connecting cancels.
+                    BluetoothDevice.ACTION_ACL_CONNECTED -> Unit
                     BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                         if (lowEnergy) return@launch
                         Log.i(TAG, "Selected vehicle Bluetooth ACL disconnected")
@@ -86,9 +85,11 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
                     BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED,
                     BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
                         when (state) {
-                            BluetoothProfile.STATE_CONNECTING,
                             BluetoothProfile.STATE_CONNECTED -> {
                                 Log.i(TAG, "Selected vehicle profile connected; cancelling pending lock")
+                                if (WalkAwayLockScheduler.isPending()) {
+                                    WalkAwayStatus.action(context, "Cancelled: the car reconnected")
+                                }
                                 WalkAwayLockScheduler.cancel(context)
                             }
                             BluetoothProfile.STATE_DISCONNECTED -> {
