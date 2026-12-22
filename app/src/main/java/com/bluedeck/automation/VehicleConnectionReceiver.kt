@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.bluedeck.data.repository.PreferencesManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -75,6 +76,7 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
                     BluetoothDevice.ACTION_ACL_CONNECTED -> Unit
                     BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                         if (lowEnergy) return@launch
+                        if (stillConnected(context, selected, deviceLabel)) return@launch
                         Log.i(TAG, "Selected vehicle Bluetooth ACL disconnected")
                         WalkAwayStatus.disconnect(context, "Car Bluetooth dropped")
                         WalkAwayLockScheduler.schedule(
@@ -95,6 +97,7 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
                             BluetoothProfile.STATE_DISCONNECTED -> {
                                 // A connection attempt that failed is not a car that went away.
                                 if (previous == BluetoothProfile.STATE_CONNECTING) return@launch
+                                if (stillConnected(context, selected, deviceLabel)) return@launch
                                 Log.i(TAG, "Selected vehicle profile disconnected")
                                 WalkAwayStatus.disconnect(context, "Car audio link dropped")
                                 WalkAwayLockScheduler.schedule(
@@ -109,6 +112,18 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
                 pendingResult.finish()
             }
         }
+    }
+
+    /**
+     * One channel closing while the car is connecting is normal, so look again before calling it a departure:
+     * no "dropped" status, notification or lock while calls or media are still up. A few seconds is all a
+     * receiver gets; [WalkAwayLockWorker] checks again before it locks.
+     */
+    private suspend fun stillConnected(context: Context, address: String, label: String): Boolean {
+        delay(CONFIRM_MS)
+        if (CarLinkCheck.isConnected(context, address) != true) return false
+        WalkAwayStatus.event(context, "$label still connected; ignored that drop")
+        return true
     }
 
     private fun stateName(state: Int) = when (state) {
@@ -130,6 +145,7 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
 
     companion object {
         private const val TAG = "WalkAwayLock"
+        private const val CONFIRM_MS = 4_000L
 
         val HANDLED_ACTIONS = setOf(
             BluetoothDevice.ACTION_ACL_CONNECTED,
