@@ -100,6 +100,54 @@ internal object AutoBitmaps {
         return bmp
     }
 
+    /** Square card holding the car render, for the media listing (its artwork slots are square). */
+    fun carCard(render: Bitmap): Bitmap {
+        val s = 384
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawRoundRect(RectF(0f, 0f, s.toFloat(), s.toFloat()), 44f, 44f, paint(CARD))
+        val w = s - 16f
+        val h = w * render.height / render.width
+        c.drawBitmap(render, null, RectF(8f, (s - h) / 2f, 8f + w, (s + h) / 2f), Paint(Paint.FILTER_BITMAP_FLAG))
+        return bmp
+    }
+
+    /** Square tile: a big word or number, a caption, and optionally a charge bar with the limit tick. */
+    fun card(value: String, caption: String, accent: Int = INK, soc: Int? = null, limit: Int? = null): Bitmap {
+        val s = 256
+        val bmp = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawRoundRect(RectF(0f, 0f, s.toFloat(), s.toFloat()), 32f, 32f, paint(CARD))
+        val num = paint(accent, 84f)
+        num.textAlign = Paint.Align.CENTER
+        fit(num, value, s - 32f)
+        val cap = paint(INK_DIM, 28f)
+        cap.textAlign = Paint.Align.CENTER
+        fit(cap, caption, s - 24f)
+        val y = if (soc != null) 120f else 140f
+        c.drawText(value, s / 2f, y, num)
+        c.drawText(caption, s / 2f, y + 48f, cap)
+        if (soc != null) {
+            val left = 28f
+            val right = s - 28f
+            val top = 196f
+            val bottom = 216f
+            c.drawRoundRect(RectF(left, top, right, bottom), 10f, 10f, paint(TRACK))
+            val fill = left + (right - left) * soc.coerceIn(0, 100) / 100f
+            if (fill - left > 2f) {
+                val save = c.save()
+                c.clipRect(left, top, fill, bottom)
+                c.drawRoundRect(RectF(left, top, right, bottom), 10f, 10f, paint(GREEN))
+                c.restoreToCount(save)
+            }
+            if (limit != null && limit in 1..100) {
+                val x = left + (right - left) * limit / 100f
+                c.drawRoundRect(RectF(x - 2f, top - 8f, x + 2f, bottom + 8f), 2f, 2f, paint(INK))
+            }
+        }
+        return bmp
+    }
+
     private fun drawCarTop(c: Canvas, cx: Float, top: Float, wheel: Int, mark: Int) {
         val body = paint(PICTO).apply { style = Paint.Style.STROKE; strokeWidth = 3f }
         c.drawRoundRect(RectF(cx - 12f, top, cx + 12f, top + 44f), 8f, 8f, body)
