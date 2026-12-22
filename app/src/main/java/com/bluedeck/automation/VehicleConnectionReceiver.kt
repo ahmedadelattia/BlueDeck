@@ -45,7 +45,18 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
             else -> "audio/call profile changed"
         }
         val deviceLabel = runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: "a device"
-        WalkAwayStatus.event(context, "$deviceLabel $kind")
+        val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
+        val previous = intent.getIntExtra(BluetoothProfile.EXTRA_PREVIOUS_STATE, -1)
+        // The digital key talks to the car over low-energy Bluetooth and drops it at will; that is not leaving.
+        val lowEnergy = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            intent.getIntExtra(BluetoothDevice.EXTRA_TRANSPORT, -1) == BluetoothDevice.TRANSPORT_LE
+        val detail = when {
+            action == BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED -> "calls ${stateName(previous)} → ${stateName(state)}"
+            action == BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> "media ${stateName(previous)} → ${stateName(state)}"
+            lowEnergy -> "$kind (low energy)"
+            else -> kind
+        }
+        WalkAwayStatus.event(context, "$deviceLabel $detail")
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
@@ -64,6 +75,7 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
                         WalkAwayLockScheduler.cancel(context)
                     }
                     BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                        if (lowEnergy) return@launch
                         Log.i(TAG, "Selected vehicle Bluetooth ACL disconnected")
                         WalkAwayStatus.disconnect(context, "Car Bluetooth dropped")
                         WalkAwayLockScheduler.schedule(
@@ -73,13 +85,15 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
                     }
                     BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED,
                     BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
-                        val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
                         when (state) {
+                            BluetoothProfile.STATE_CONNECTING,
                             BluetoothProfile.STATE_CONNECTED -> {
                                 Log.i(TAG, "Selected vehicle profile connected; cancelling pending lock")
                                 WalkAwayLockScheduler.cancel(context)
                             }
                             BluetoothProfile.STATE_DISCONNECTED -> {
+                                // A connection attempt that failed is not a car that went away.
+                                if (previous == BluetoothProfile.STATE_CONNECTING) return@launch
                                 Log.i(TAG, "Selected vehicle profile disconnected")
                                 WalkAwayStatus.disconnect(context, "Car audio link dropped")
                                 WalkAwayLockScheduler.schedule(
@@ -94,6 +108,14 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
                 pendingResult.finish()
             }
         }
+    }
+
+    private fun stateName(state: Int) = when (state) {
+        BluetoothProfile.STATE_CONNECTED -> "connected"
+        BluetoothProfile.STATE_CONNECTING -> "connecting"
+        BluetoothProfile.STATE_DISCONNECTING -> "disconnecting"
+        BluetoothProfile.STATE_DISCONNECTED -> "off"
+        else -> "?"
     }
 
     private fun bluetoothDevice(intent: Intent): BluetoothDevice? {

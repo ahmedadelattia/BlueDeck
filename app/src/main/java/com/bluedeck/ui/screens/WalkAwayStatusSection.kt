@@ -110,6 +110,10 @@ internal fun WalkAwayStatusSection() {
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         StatusLine("Background monitor", status.monitorState.ifBlank { "Not started yet" }, "")
+        if (status.recent.isNotBlank()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            StatusLine("Recent Bluetooth events", "Newest first", status.recent)
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         SettingsInfoRow("Nearby devices permission", if (btOk) "Allowed" else "Off")
         if (!exactOk) {

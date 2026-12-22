@@ -23,6 +23,7 @@ import com.bluedeck.data.repository.Result as ApiResult
 import com.bluedeck.data.repository.SecureCredentialsManager
 import com.bluedeck.data.repository.VehicleRepository
 import com.bluedeck.widget.VehicleWidgetProvider
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -39,6 +40,13 @@ class WalkAwayLockWorker(context: Context, params: WorkerParameters) : Coroutine
         try {
             if (queuedAt > 0L && System.currentTimeMillis() - queuedAt > STALE_MS) {
                 WalkAwayStatus.error(app, "Lock skipped: waited too long for a connection")
+                return Result.success()
+            }
+            // Give the phone a moment to settle, then only lock if the car really is gone.
+            delay(SETTLE_MS)
+            val address = PreferencesManager(app).walkAwayBluetoothAddress.first()
+            if (!address.isNullOrBlank() && CarLinkCheck.isConnected(app, address) == true) {
+                WalkAwayStatus.action(app, "Skipped: the car is still connected to the phone")
                 return Result.success()
             }
             executeLock(app)
@@ -200,6 +208,7 @@ class WalkAwayLockWorker(context: Context, params: WorkerParameters) : Coroutine
         private const val KEY_QUEUED_AT = "queued_at"
         private const val NOTIFICATION_ID = 7104
         private const val STALE_MS = 10 * 60_000L
+        private const val SETTLE_MS = 8_000L
 
         fun enqueue(context: Context) {
             val app = context.applicationContext

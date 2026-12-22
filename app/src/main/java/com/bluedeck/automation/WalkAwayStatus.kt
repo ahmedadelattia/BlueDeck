@@ -19,7 +19,9 @@ object WalkAwayStatus {
         val lastActionText: String = "",
         val lastErrorAt: Long = 0L,
         val lastErrorText: String = "",
-        val monitorState: String = ""
+        val monitorState: String = "",
+        /** Newest first: "3:59:02 PM  IONIQ 5 media connected → off". */
+        val recent: String = ""
     )
 
     fun prefs(context: Context): SharedPreferences =
@@ -32,13 +34,19 @@ object WalkAwayStatus {
             p.getLong("disc_at", 0L), p.getString("disc_text", "") ?: "",
             p.getLong("action_at", 0L), p.getString("action_text", "") ?: "",
             p.getLong("error_at", 0L), p.getString("error_text", "") ?: "",
-            p.getString("monitor", "") ?: ""
+            p.getString("monitor", "") ?: "",
+            p.getString("recent", "") ?: ""
         )
     }
 
     /** Any Bluetooth connect/disconnect the app was woken for, matching the chosen car or not. */
-    fun event(context: Context, text: String) = prefs(context).edit()
-        .putLong("event_at", System.currentTimeMillis()).putString("event_text", text).apply()
+    fun event(context: Context, text: String) {
+        val p = prefs(context)
+        val now = System.currentTimeMillis()
+        val line = java.text.SimpleDateFormat("h:mm:ss a", java.util.Locale.US).format(java.util.Date(now)) + "  " + text
+        val recent = (listOf(line) + (p.getString("recent", "") ?: "").split("\n").filter { it.isNotBlank() }).take(12)
+        p.edit().putLong("event_at", now).putString("event_text", text).putString("recent", recent.joinToString("\n")).apply()
+    }
 
     /** The chosen car's link dropped. [text] says what was done about it (scheduled, locking now, skipped and why). */
     fun disconnect(context: Context, text: String) = prefs(context).edit()

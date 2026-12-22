@@ -92,6 +92,8 @@ object WalkAwayLockScheduler {
         val appContext = context.applicationContext
         synchronized(this) {
             pending = false
+            // A reconnect ends the last drop, so the next real one must not be taken for its echo.
+            lastScheduledAt = 0L
         }
         val alarmManager = appContext.getSystemService(AlarmManager::class.java) ?: return
         val pendingIntent = pendingIntent(appContext)
