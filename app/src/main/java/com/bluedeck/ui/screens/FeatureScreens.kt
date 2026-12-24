@@ -491,26 +491,28 @@ private fun CarMap(lat: Double, lon: Double, phone: android.location.Location?, 
     }
     val places = remember { com.bluedeck.data.insights.Places.list(context) }
     var mapLoaded by remember { mutableStateOf(false) }
-    // the camera follows the car if it moves, but never fights the user's own panning
-    LaunchedEffect(lat, lon) { if (mapLoaded) camera.animate(com.google.android.gms.maps.CameraUpdateFactory.newLatLng(carPos)) }
     val offline = rememberOffline()
-    // The phone's own position, fetched only when the button is tapped. It stays on the device: it is
-    // drawn on the map and used for the distance, and is never sent anywhere.
+    // The phone's own position stays on the device: it is drawn on the map and used for the distance.
     val away = phone?.let { me -> FloatArray(1).also { android.location.Location.distanceBetween(me.latitude, me.longitude, lat, lon, it) }[0] }
-    // Show both: once the phone's position is known, zoom to fit the two of them.
-    val firstFix = phone != null
-    LaunchedEffect(firstFix) {
-        if (!firstFix) return@LaunchedEffect
-        val me = phone ?: return@LaunchedEffect
-        val d = away ?: return@LaunchedEffect
+    // The car stays in the middle, where the 3D car lands. To show you as well, the view is widened evenly
+    // around the car (your position and its mirror image on the other side) instead of moving off it.
+    // Once when your position first arrives and again if the car moves, so your own panning is left alone.
+    LaunchedEffect(lat, lon, phone != null) {
         androidx.compose.runtime.snapshotFlow { mapLoaded }.first { it }
-        if (d < 40f) camera.animate(com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(carPos, 18f))
-        else camera.animate(
-            com.google.android.gms.maps.CameraUpdateFactory.newLatLngBounds(
-                com.google.android.gms.maps.model.LatLngBounds.builder().include(carPos)
-                    .include(com.google.android.gms.maps.model.LatLng(me.latitude, me.longitude)).build(),
-                (72 * context.resources.displayMetrics.density).toInt()
-            )
+        val me = phone
+        val d = away
+        camera.animate(
+            when {
+                me == null || d == null -> com.google.android.gms.maps.CameraUpdateFactory.newLatLng(carPos)
+                d < 40f -> com.google.android.gms.maps.CameraUpdateFactory.newLatLngZoom(carPos, 18f)
+                else -> com.google.android.gms.maps.CameraUpdateFactory.newLatLngBounds(
+                    com.google.android.gms.maps.model.LatLngBounds.builder()
+                        .include(com.google.android.gms.maps.model.LatLng(me.latitude, me.longitude))
+                        .include(com.google.android.gms.maps.model.LatLng(2 * lat - me.latitude, 2 * lon - me.longitude))
+                        .build(),
+                    (48 * context.resources.displayMetrics.density).toInt()
+                )
+            }
         )
     }
     val desc = "Map showing the car's last known position" + (away?.let { ", and you, ${distanceLabel(it)} away" } ?: "")

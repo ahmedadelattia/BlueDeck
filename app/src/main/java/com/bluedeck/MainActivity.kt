@@ -261,6 +261,10 @@ class MainActivity : FragmentActivity() {
 
             BlueDeckTheme(themeMode = themeMode, useDynamicColor = useDynamicColor) {
                 Surface(modifier = Modifier.fillMaxSize()) {
+                    // Offer a newer release once the owner is past sign-in and any unlock prompt.
+                    if (isLoggedIn == true && (!shouldPromptOnAppOpen || biometricUnlocked || persistedBiometricSessionActive)) {
+                        com.bluedeck.ui.screens.AppUpdatePrompt()
+                    }
                     if (isLoggedIn != null) {
                         androidx.compose.runtime.CompositionLocalProvider(LocalCarNav provides navController) {
                         NavHost(

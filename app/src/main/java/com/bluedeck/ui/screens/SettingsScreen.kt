@@ -95,7 +95,7 @@ fun SettingsScreen(
     androidx.activity.compose.BackHandler(enabled = page.isNotEmpty()) { page = "" }
     val pageTitle = when (page) {
         "account" -> "Account"; "appearance" -> "Appearance"; "preferences" -> "Preferences"
-        "automation" -> "Automation"; "requests" -> "Car requests"; "diagnostics" -> "Diagnostics"; "about" -> "About"; else -> "Settings"
+        "automation" -> "Automation"; "requests" -> "Car requests"; "diagnostics" -> "Diagnostics"; "about" -> "About"; "updates" -> "App updates"; else -> "Settings"
     }
     var showRegionPicker by remember { mutableStateOf(false) }
     var showThemeModePicker by remember { mutableStateOf(false) }
@@ -195,6 +195,7 @@ fun SettingsScreen(
                     Triple("automation", "Automation", if (walkAwayLockEnabled) "Walk-away lock on" else "Walk-away lock off"),
                     Triple("requests", "Car requests", com.bluedeck.data.budget.RequestBudget.load(context).let { "${it.count} of ${it.budget} today" }),
                     Triple("diagnostics", "Diagnostics", ""),
+                    Triple("updates", "App updates", com.bluedeck.data.update.AppUpdater.repo(context).ifBlank { "Not set up" }),
                     Triple("about", "About", "Version " + BuildConfig.VERSION_NAME)
                 )
                 hubRows.forEachIndexed { i, (key, label, summary) ->
@@ -222,6 +223,8 @@ fun SettingsScreen(
             }
 
             if (page == "requests") CarRequestsSection()
+
+            if (page == "updates") AppUpdateSection()
 
             if (page == "appearance") {
             // ── Appearance ────────────────────────────────────────────────────
