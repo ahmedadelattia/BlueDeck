@@ -564,8 +564,16 @@ private fun CarMap(lat: Double, lon: Double, phone: android.location.Location?, 
                 )
             }
         }
+        // Where the car's dot is on screen right now, read from the map itself rather than assumed to be the middle.
+        var carAt by remember { mutableStateOf<android.graphics.Point?>(null) }
+        LaunchedEffect(lat, lon, mapLoaded) {
+            if (!mapLoaded) return@LaunchedEffect
+            androidx.compose.runtime.snapshotFlow { camera.isMoving to camera.position }.collect { (moving, _) ->
+                if (!moving) carAt = camera.projection?.toScreenLocation(carPos)
+            }
+        }
         // The 3D car arrives from the previous screen, turns to a bird's-eye view and shrinks into the
-        // dot at the map's centre, then removes itself so the map gets every touch.
+        // car's dot, then removes itself so the map gets every touch.
         var landed by remember { mutableStateOf(!com.bluedeck.ui.car3d.Car3DHost.ready) }
         if (!landed) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -576,7 +584,11 @@ private fun CarMap(lat: Double, lon: Double, phone: android.location.Location?, 
                 com.bluedeck.ui.car3d.Car3DView(
                     com.bluedeck.ui.car3d.Car3DConfig(
                         view = "map",
-                        frame = com.bluedeck.ui.car3d.Car3DFrame((w - cw) / 2f / w, (h - ch) / 2f / h, cw / w, ch / h),
+                        frame = com.bluedeck.ui.car3d.Car3DFrame(
+                            ((carAt?.let { it.x / dp } ?: (w / 2f)) - cw / 2f) / w,
+                            ((carAt?.let { it.y / dp } ?: (h / 2f)) - ch / 2f) / h,
+                            cw / w, ch / h
+                        ),
                         photoMode = true
                     ),
                     status = null,
