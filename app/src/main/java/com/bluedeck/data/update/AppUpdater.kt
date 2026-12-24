@@ -30,6 +30,8 @@ object AppUpdater {
 
     private const val FILE = "bluedeck_update"
     private const val CHECK_EVERY_MS = 6 * 60 * 60_000L
+    /** Where releases come from unless the owner names another repository. Public, so no token is needed. */
+    private const val DEFAULT_REPO = "ahmedadelattia/BlueDeck"
 
     /** What the installer last said, for the settings page. */
     val message = MutableStateFlow<String?>(null)
@@ -38,7 +40,7 @@ object AppUpdater {
 
     private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    fun repo(c: Context): String = prefs(c).getString("repo", "") ?: ""
+    fun repo(c: Context): String = prefs(c).getString("repo", "")?.ifBlank { null } ?: DEFAULT_REPO
     fun hasToken(c: Context): Boolean = !prefs(c).getString("token", "").isNullOrBlank()
     fun setRepo(c: Context, value: String) =
         prefs(c).edit().putString("repo", value.trim().removePrefix("https://github.com/").trim('/')).apply()

@@ -71,7 +71,7 @@ internal fun AppUpdateSection() {
                 visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth()
             )
             Text(
-                "Use a fine-grained GitHub token that can only read the contents of that one repository. It stays encrypted on this phone.",
+                "Leave the token empty for a public repository. For a private one, use a fine-grained GitHub token that can only read its contents.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Button(
