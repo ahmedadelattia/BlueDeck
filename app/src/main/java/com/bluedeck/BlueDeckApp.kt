@@ -24,6 +24,7 @@ class BlueDeckApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        com.bluedeck.data.CrashLog.install(this)
         registerActivityLifecycleCallbacks(com.bluedeck.automation.AppVisibility)
         CoroutineScope(Dispatchers.IO).launch { PreferencesManager(applicationContext).migrateSecrets() }
         startWalkAwayMonitorIfEnabled()

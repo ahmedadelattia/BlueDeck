@@ -1,5 +1,8 @@
 package com.bluedeck
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.fragment.app.FragmentActivity
@@ -79,6 +82,14 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         com.bluedeck.ui.car3d.Car3DHost.setActive(true)
+        // Android only lets the walk-away monitor start while the app is on screen. If the process first came up
+        // in the background (an update, a widget) that start was refused, so start it again here.
+        lifecycleScope.launch {
+            val prefs = com.bluedeck.data.repository.PreferencesManager(applicationContext)
+            if (prefs.walkAwayLockEnabled.first() && !prefs.walkAwayBluetoothAddress.first().isNullOrBlank()) {
+                com.bluedeck.automation.WalkAwayBluetoothMonitorService.start(applicationContext)
+            }
+        }
     }
 
     override fun onDestroy() {

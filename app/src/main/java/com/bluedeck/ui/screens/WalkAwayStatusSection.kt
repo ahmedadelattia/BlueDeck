@@ -116,6 +116,18 @@ internal fun WalkAwayStatusSection() {
             hint = "Sends a real lock command the same way walk-away does, without waiting for Bluetooth.",
             onClick = { com.bluedeck.automation.WalkAwayLockWorker.enqueue(context, test = true) }
         )
+        val crash = remember(tick) { com.bluedeck.data.CrashLog.last(context) }
+        if (crash.isNotBlank()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SettingsRow(
+                label = "Share last crash", value = "",
+                hint = crash.lineSequence().take(3).joinToString("\n").take(220),
+                onClick = {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, crash)
+                    open(context, Intent.createChooser(send, "Share crash"))
+                }
+            )
+        }
         if (status.recent.isNotBlank()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             SettingsRow(
