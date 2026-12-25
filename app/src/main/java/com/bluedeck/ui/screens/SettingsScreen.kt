@@ -384,7 +384,7 @@ fun SettingsScreen(
             SettingsSection(title = "") {
                 SwitchRow(
                     label = "Walk-away lock",
-                    hint = if (walkAwayBluetoothAddress.isNullOrBlank()) "Select vehicle Bluetooth first" else "Lock after vehicle Bluetooth disconnects",
+                    hint = if (walkAwayBluetoothAddress.isNullOrBlank()) "Select vehicle Bluetooth first" else "Locks once you leave the car and walk off",
                     checked = walkAwayLockEnabled,
                     onChecked = { enabled ->
                         if (enabled && (walkAwayBluetoothAddress.isNullOrBlank() ||
@@ -423,12 +423,13 @@ fun SettingsScreen(
                     }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                WalkAwayTriggerRows(metric = distanceUnit.equals("KM", ignoreCase = true)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Lock delay offset", style = MaterialTheme.typography.bodyLarge)
+                        Text("Lock delay", style = MaterialTheme.typography.bodyLarge)
                         Text(
                             "Extra seconds to wait before locking",
                             style = MaterialTheme.typography.bodySmall,
@@ -457,6 +458,7 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
+                }
                 bluetoothPermissionMessage?.let { message ->
                     Text(
                         message,

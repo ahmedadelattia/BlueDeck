@@ -35,6 +35,9 @@ object WalkAwayLockRunner {
     private const val TAG = "WalkAwayLock"
     private const val REQUEST_CODE = 7101
     private const val DUE = "due_at"
+    /** True when the pending lock waits for walking rather than for its time. */
+    private const val BY_WALK = "due_by_walk"
+    private const val WALK_WAIT_MS = 20 * 60_000L
     private const val MIN_WAIT_MS = 8_000L
     /** Past this the owner may be back or have locked it; a late lock would only surprise them. */
     private const val GIVE_UP_MS = 10 * 60_000L
@@ -48,13 +51,26 @@ object WalkAwayLockRunner {
     /** A lock is waiting to be sent. */
     fun isPending(context: Context) = dueAt(context) > 0L
 
-    /** The car is gone: lock in [delaySeconds]. A second report of the same drop is ignored. */
+    private fun byWalk(context: Context) = WalkAwayStatus.prefs(context).getBoolean(BY_WALK, false)
+
+    /**
+     * The car's link dropped: lock once the owner has walked off, or after [delaySeconds] if this phone can't
+     * tell. A second report of the same drop is ignored.
+     */
     fun departed(context: Context, delaySeconds: Int) {
         val app = context.applicationContext
         synchronized(this) {
             if (isPending(app) && job?.isActive == true) return
+            val walk = WalkTrigger.available(app)
+            WalkAwayStatus.prefs(app).edit().putBoolean(BY_WALK, walk).apply()
+            if (walk) {
+                WalkTrigger.reset(app)
+                WalkAwayStatus.disconnect(app, "Car Bluetooth dropped; locking after ${WalkTrigger.steps(app)} steps")
+                launchLocked(app, System.currentTimeMillis())
+                return
+            }
             val wait = maxOf(delaySeconds.coerceIn(0, 600) * 1000L, MIN_WAIT_MS)
-            WalkAwayStatus.disconnect(app, "Car Bluetooth dropped; locking in ${wait / 1000}s")
+            WalkAwayStatus.disconnect(app, "Car Bluetooth dropped; can't count steps, so locking in ${wait / 1000}s")
             launchLocked(app, System.currentTimeMillis() + wait)
         }
     }
@@ -64,10 +80,14 @@ object WalkAwayLockRunner {
         val app = context.applicationContext
         synchronized(this) {
             val due = dueAt(app)
-            if (due <= 0L || job?.isActive == true) return
-            if (System.currentTimeMillis() - due > GIVE_UP_MS) {
+            if (due <= 0L) return
+            if (job?.isActive == true) {
+                setAlarm(app, System.currentTimeMillis() + 2 * 60_000L)
+                return
+            }
+            if (System.currentTimeMillis() - due > (if (byWalk(app)) WALK_WAIT_MS else GIVE_UP_MS)) {
                 setDue(app, 0L)
-                WalkAwayStatus.error(app, "Lock skipped: more than 10 minutes late")
+                WalkAwayStatus.error(app, "Lock skipped: too late to be sure you just left")
                 return
             }
             WalkAwayStatus.action(app, "Picking up the waiting lock ($why)")
@@ -77,7 +97,7 @@ object WalkAwayLockRunner {
 
     private fun launchLocked(app: Context, due: Long) {
         setDue(app, due)
-        setAlarm(app, due + 30_000L)
+        setAlarm(app, maxOf(due, System.currentTimeMillis()) + 30_000L)
         WalkAwayBluetoothMonitorService.start(app)
         job?.cancel()
         job = scope.launch { awake(app) { waitThenLock(app, due) } }
@@ -116,6 +136,16 @@ object WalkAwayLockRunner {
             WalkAwayStatus.action(app, "Skipped: walk-away lock is off")
             return
         }
+        if (byWalk(app)) {
+            val how = WalkTrigger.await(app, (due + WALK_WAIT_MS - System.currentTimeMillis()).coerceAtLeast(1_000L))
+            if (how == null) {
+                clear(app)
+                WalkAwayStatus.action(app, "Not locked: you didn't walk away within 20 minutes")
+                WalkAwayNotifications.notifyEvent(app, "Car not locked", "You stayed near the car for 20 minutes, so BlueDeck stopped waiting to lock it.")
+                return
+            }
+            WalkAwayStatus.action(app, "You left: $how")
+        }
         // One channel can linger a while after the other drops, so look more than once before giving up.
         val address = prefs.walkAwayBluetoothAddress.first()
         var tries = 0
@@ -127,7 +157,7 @@ object WalkAwayLockRunner {
             }
             delay(10_000L)
         }
-        send(app, due + GIVE_UP_MS)
+        send(app, System.currentTimeMillis() + GIVE_UP_MS)
     }
 
     /** Sends the lock, waiting for signal and retrying connection problems until [deadline]. */
@@ -223,7 +253,7 @@ object WalkAwayLockRunner {
         val lock = app.getSystemService(PowerManager::class.java)
             ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bluedeck:walkaway")?.apply { setReferenceCounted(false) }
         try {
-            lock?.acquire(22 * 60_000L)
+            lock?.acquire(32 * 60_000L)
             block()
         } catch (e: CancellationException) {
             throw e

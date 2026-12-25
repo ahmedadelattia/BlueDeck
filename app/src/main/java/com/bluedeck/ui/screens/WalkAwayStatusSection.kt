@@ -114,6 +114,12 @@ internal fun WalkAwayStatusSection() {
             hint = "Sends a real lock command the same way walk-away does, without waiting for Bluetooth.",
             onClick = { com.bluedeck.automation.WalkAwayLockRunner.test(context) }
         )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SettingsRow(
+            label = "Test walking", value = "",
+            hint = "Acts as if the car's Bluetooth just dropped. Pocket the phone and walk; it sends a real lock.",
+            onClick = { com.bluedeck.automation.WalkAwayLockRunner.departed(context, 0) }
+        )
         val crash = remember(tick) { com.bluedeck.data.CrashLog.last(context) }
         if (crash.isNotBlank()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
