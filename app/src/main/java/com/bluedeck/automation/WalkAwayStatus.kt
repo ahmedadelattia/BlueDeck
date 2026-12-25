@@ -62,5 +62,9 @@ object WalkAwayStatus {
 
     fun error(context: Context, text: String) { put(context, "error", text.take(160)); log(context, "ERROR: " + text.take(160)) }
 
-    fun monitor(context: Context, text: String) { prefs(context).edit().putString("monitor", text).apply(); log(context, "Monitor: $text") }
+    fun monitor(context: Context, text: String) {
+        val before = prefs(context).getString("monitor", "")
+        prefs(context).edit().putString("monitor", text).apply()
+        if (before != text) log(context, "Monitor: $text")
+    }
 }

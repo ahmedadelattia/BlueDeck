@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 /**
  * Watches the chosen car's Bluetooth link. Registered in the manifest and again at runtime by the monitor service
  * (profile connection-state broadcasts are not delivered to manifest receivers on Android 8+, and some phones
- * are stricter still). Both can fire for one drop; [WalkAwayLockScheduler] ignores the duplicate.
+ * are stricter still). Both can fire for one drop; [WalkAwayLockRunner] ignores the duplicate.
  */
 class VehicleConnectionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -70,6 +70,8 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
                     return@launch
                 }
 
+                // Android lets a Bluetooth event start the monitor from the background; take the chance before it lapses.
+                WalkAwayBluetoothMonitorService.start(context)
                 when (action) {
                     // A bare link coming up is not the owner coming back: the phone retries the car as it powers
                     // down and the digital key connects on its own. Only calls or media connecting cancels.
@@ -78,32 +80,24 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
                         if (lowEnergy) return@launch
                         if (stillConnected(context, selected, deviceLabel)) return@launch
                         Log.i(TAG, "Selected vehicle Bluetooth ACL disconnected")
-                        WalkAwayStatus.disconnect(context, "Car Bluetooth dropped")
-                        WalkAwayLockScheduler.schedule(
-                            context,
-                            prefs.walkAwayLockDelaySeconds.first()
-                        )
+                        WalkAwayLockRunner.departed(context, prefs.walkAwayLockDelaySeconds.first())
                     }
                     BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED,
                     BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
                         when (state) {
                             BluetoothProfile.STATE_CONNECTED -> {
                                 Log.i(TAG, "Selected vehicle profile connected; cancelling pending lock")
-                                if (WalkAwayLockScheduler.isPending()) {
+                                if (WalkAwayLockRunner.isPending(context)) {
                                     WalkAwayStatus.action(context, "Cancelled: the car reconnected")
                                 }
-                                WalkAwayLockScheduler.cancel(context)
+                                WalkAwayLockRunner.cancel(context)
                             }
                             BluetoothProfile.STATE_DISCONNECTED -> {
                                 // A connection attempt that failed is not a car that went away.
                                 if (previous == BluetoothProfile.STATE_CONNECTING) return@launch
                                 if (stillConnected(context, selected, deviceLabel)) return@launch
                                 Log.i(TAG, "Selected vehicle profile disconnected")
-                                WalkAwayStatus.disconnect(context, "Car audio link dropped")
-                                WalkAwayLockScheduler.schedule(
-                                    context,
-                                    prefs.walkAwayLockDelaySeconds.first()
-                                )
+                                WalkAwayLockRunner.departed(context, prefs.walkAwayLockDelaySeconds.first())
                             }
                         }
                     }
@@ -117,7 +111,7 @@ class VehicleConnectionReceiver : BroadcastReceiver() {
     /**
      * One channel closing while the car is connecting is normal, so look again before calling it a departure:
      * no "dropped" status, notification or lock while calls or media are still up. A few seconds is all a
-     * receiver gets; [WalkAwayLockWorker] checks again before it locks.
+     * receiver gets; [WalkAwayLockRunner] checks again before it locks.
      */
     private suspend fun stillConnected(context: Context, address: String, label: String): Boolean {
         delay(CONFIRM_MS)

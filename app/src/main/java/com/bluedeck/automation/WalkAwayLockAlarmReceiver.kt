@@ -4,10 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 
-/** The delay timer went off: hand the lock to [WalkAwayLockWorker]. Not exported. */
+/** Backstop: if the process was killed while a lock was waiting, pick it up. Not exported. */
 class WalkAwayLockAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        WalkAwayStatus.disconnect(context, "Timer fired; locking now")
-        WalkAwayLockWorker.enqueue(context)
+        WalkAwayLockRunner.resumeIfDue(context, "backup alarm")
     }
 }

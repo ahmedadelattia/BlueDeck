@@ -44,7 +44,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bluedeck.BuildConfig
 import com.bluedeck.automation.WalkAwayBluetoothMonitorService
-import com.bluedeck.automation.WalkAwayLockScheduler
+import com.bluedeck.automation.WalkAwayLockRunner
 import com.bluedeck.data.api.Region
 import com.bluedeck.ui.components.QuietSlider
 import com.bluedeck.ui.components.SettingsSection
@@ -399,7 +399,7 @@ fun SettingsScreen(
                                 WalkAwayBluetoothMonitorService.start(context)
                             } else {
                                 WalkAwayBluetoothMonitorService.stop(context)
-                                WalkAwayLockScheduler.cancel(context)
+                                WalkAwayLockRunner.cancel(context)
                             }
                         }
                     }
@@ -632,7 +632,7 @@ fun SettingsScreen(
                     TextButton(onClick = {
                         viewModel.clearWalkAwayBluetoothDevice()
                         WalkAwayBluetoothMonitorService.stop(context)
-                        WalkAwayLockScheduler.cancel(context)
+                        WalkAwayLockRunner.cancel(context)
                         showBluetoothPicker = false
                     }) { Text("Clear") }
                 }

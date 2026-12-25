@@ -1,7 +1,6 @@
 package com.bluedeck.ui.screens
 
 import android.Manifest
-import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -93,7 +92,6 @@ internal fun WalkAwayStatusSection() {
     }
 
     val btOk = Build.VERSION.SDK_INT < 31 || context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-    val exactOk = Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
     val batteryOk = context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) == true
     @Suppress("UNUSED_EXPRESSION") tick
 
@@ -114,7 +112,7 @@ internal fun WalkAwayStatusSection() {
         SettingsRow(
             label = "Test lock now", value = "",
             hint = "Sends a real lock command the same way walk-away does, without waiting for Bluetooth.",
-            onClick = { com.bluedeck.automation.WalkAwayLockWorker.enqueue(context, test = true) }
+            onClick = { com.bluedeck.automation.WalkAwayLockRunner.test(context) }
         )
         val crash = remember(tick) { com.bluedeck.data.CrashLog.last(context) }
         if (crash.isNotBlank()) {
@@ -143,13 +141,6 @@ internal fun WalkAwayStatusSection() {
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         SettingsInfoRow("Nearby devices permission", if (btOk) "Allowed" else "Off")
-        if (!exactOk) {
-            SettingsRow(
-                label = "Exact alarms", value = "Off",
-                hint = "Needed only if you set a lock delay. Without it Android may run the lock a few minutes late.",
-                onClick = { open(context, Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))) }
-            )
-        }
         if (!batteryOk) {
             SettingsRow(
                 label = "Battery", value = "Optimized",

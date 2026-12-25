@@ -28,6 +28,7 @@ class BlueDeckApp : Application(), Configuration.Provider {
         registerActivityLifecycleCallbacks(com.bluedeck.automation.AppVisibility)
         CoroutineScope(Dispatchers.IO).launch { PreferencesManager(applicationContext).migrateSecrets() }
         startWalkAwayMonitorIfEnabled()
+        com.bluedeck.automation.WalkAwayLockRunner.resumeIfDue(applicationContext, "app restarted")
         ObdRetentionWorker.schedule(applicationContext)
         com.bluedeck.data.poll.StatusPollWorker.ensureScheduled(applicationContext)
         com.bluedeck.automation.AppShortcuts.publish(applicationContext)
