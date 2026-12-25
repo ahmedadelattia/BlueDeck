@@ -71,9 +71,9 @@ internal fun NotificationsOffRow(onFix: () -> Unit) {
     }
 }
 
-private fun whenText(at: Long): String =
+private fun whenText(context: Context, at: Long): String =
     if (at <= 0L) "Never"
-    else DateUtils.formatDateTime(null, at, DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL) +
+    else DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL) +
         " (" + DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS) + ")"
 
 /** What the walk-away lock last saw and did on this phone, plus the Android switches that can stop it. */
@@ -98,14 +98,14 @@ internal fun WalkAwayStatusSection() {
     @Suppress("UNUSED_EXPRESSION") tick
 
     SettingsSection(title = "Walk-away lock status") {
-        StatusLine("Last Bluetooth event", whenText(status.lastEventAt), status.lastEventText)
+        StatusLine("Last Bluetooth event", whenText(context, status.lastEventAt), status.lastEventText)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        StatusLine("Car link last dropped", whenText(status.lastDisconnectAt), status.lastDisconnectText)
+        StatusLine("Car link last dropped", whenText(context, status.lastDisconnectAt), status.lastDisconnectText)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        StatusLine("Last lock attempt", whenText(status.lastActionAt), status.lastActionText)
+        StatusLine("Last lock attempt", whenText(context, status.lastActionAt), status.lastActionText)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         StatusLine(
-            "Last error", if (status.lastErrorAt > 0L) whenText(status.lastErrorAt) else "None",
+            "Last error", if (status.lastErrorAt > 0L) whenText(context, status.lastErrorAt) else "None",
             status.lastErrorText, isError = status.lastErrorText.isNotBlank()
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
