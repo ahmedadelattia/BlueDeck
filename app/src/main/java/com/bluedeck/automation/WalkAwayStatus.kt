@@ -39,24 +39,28 @@ object WalkAwayStatus {
         )
     }
 
-    /** Any Bluetooth connect/disconnect the app was woken for, matching the chosen car or not. */
-    fun event(context: Context, text: String) {
+    /** One line in the log, newest first. Device names and Hyundai's messages only: never a VIN, token or place. */
+    private fun log(context: Context, text: String) {
         val p = prefs(context)
-        val now = System.currentTimeMillis()
-        val line = java.text.SimpleDateFormat("h:mm:ss a", java.util.Locale.US).format(java.util.Date(now)) + "  " + text
-        val recent = (listOf(line) + (p.getString("recent", "") ?: "").split("\n").filter { it.isNotBlank() }).take(12)
-        p.edit().putLong("event_at", now).putString("event_text", text).putString("recent", recent.joinToString("\n")).apply()
+        synchronized(this) {
+            val line = java.text.SimpleDateFormat("MMM d h:mm:ss a", java.util.Locale.US).format(java.util.Date()) + "  " + text
+            val recent = (listOf(line) + (p.getString("recent", "") ?: "").split("\n").filter { it.isNotBlank() }).take(60)
+            p.edit().putString("recent", recent.joinToString("\n")).apply()
+        }
     }
 
+    private fun put(context: Context, key: String, text: String) = prefs(context).edit()
+        .putLong("${key}_at", System.currentTimeMillis()).putString("${key}_text", text).apply()
+
+    /** Any Bluetooth connect/disconnect the app was woken for, matching the chosen car or not. */
+    fun event(context: Context, text: String) { put(context, "event", text); log(context, text) }
+
     /** The chosen car's link dropped. [text] says what was done about it (scheduled, locking now, skipped and why). */
-    fun disconnect(context: Context, text: String) = prefs(context).edit()
-        .putLong("disc_at", System.currentTimeMillis()).putString("disc_text", text).apply()
+    fun disconnect(context: Context, text: String) { put(context, "disc", text); log(context, text) }
 
-    fun action(context: Context, text: String) = prefs(context).edit()
-        .putLong("action_at", System.currentTimeMillis()).putString("action_text", text).apply()
+    fun action(context: Context, text: String) { put(context, "action", text); log(context, text) }
 
-    fun error(context: Context, text: String) = prefs(context).edit()
-        .putLong("error_at", System.currentTimeMillis()).putString("error_text", text.take(160)).apply()
+    fun error(context: Context, text: String) { put(context, "error", text.take(160)); log(context, "ERROR: " + text.take(160)) }
 
-    fun monitor(context: Context, text: String) = prefs(context).edit().putString("monitor", text).apply()
+    fun monitor(context: Context, text: String) { prefs(context).edit().putString("monitor", text).apply(); log(context, "Monitor: $text") }
 }

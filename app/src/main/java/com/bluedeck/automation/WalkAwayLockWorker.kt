@@ -37,6 +37,8 @@ class WalkAwayLockWorker(context: Context, params: WorkerParameters) : Coroutine
     override suspend fun doWork(): Result {
         val app = applicationContext
         val queuedAt = inputData.getLong(KEY_QUEUED_AT, 0L)
+        val test = inputData.getBoolean(KEY_TEST, false)
+        WalkAwayStatus.action(app, if (test) "Test started" else "Lock job started")
         try {
             if (queuedAt > 0L && System.currentTimeMillis() - queuedAt > STALE_MS) {
                 WalkAwayStatus.error(app, "Lock skipped: waited too long for a connection")
@@ -46,7 +48,7 @@ class WalkAwayLockWorker(context: Context, params: WorkerParameters) : Coroutine
             // One channel can linger a while after the other drops, so look more than once before giving up.
             val address = PreferencesManager(app).walkAwayBluetoothAddress.first()
             var connected = false
-            for (wait in SETTLE_WAITS_MS) {
+            for (wait in if (test) longArrayOf() else SETTLE_WAITS_MS) {
                 delay(wait)
                 connected = !address.isNullOrBlank() && CarLinkCheck.isConnected(app, address) == true
                 if (!connected) break
@@ -55,7 +57,7 @@ class WalkAwayLockWorker(context: Context, params: WorkerParameters) : Coroutine
                 WalkAwayStatus.action(app, "Skipped: the car was still connected after 40 seconds")
                 return Result.success()
             }
-            executeLock(app)
+            executeLock(app, test)
         } finally {
             WalkAwayLockScheduler.markNotPending()
         }
@@ -74,9 +76,10 @@ class WalkAwayLockWorker(context: Context, params: WorkerParameters) : Coroutine
         } else ForegroundInfo(NOTIFICATION_ID, n)
     }
 
-    suspend fun executeLock(context: Context) {
+    suspend fun executeLock(context: Context, test: Boolean = false) {
         val preferencesManager = PreferencesManager(context)
-        if (!preferencesManager.walkAwayLockEnabled.first()) {
+        var accepted: Accepted? = null
+        if (!test && !preferencesManager.walkAwayLockEnabled.first()) {
             Log.i(TAG, "Walk-away lock disabled; skipping")
             WalkAwayStatus.action(context, "Skipped: walk-away lock is off")
             return
@@ -107,6 +110,8 @@ class WalkAwayLockWorker(context: Context, params: WorkerParameters) : Coroutine
                 )
             ) {
                 is ApiResult.Success -> {
+                    accepted = repository.lastCommandTransactionId?.let { Accepted(repository, vehicle, it) }
+                    if (accepted == null) WalkAwayStatus.action(context, "Hyundai gave no receipt, so the car's result can't be checked")
                     preferencesManager.addCommandHistoryEntry(
                         CommandHistoryEntry(
                             timestampMillis = System.currentTimeMillis(),
@@ -151,6 +156,8 @@ class WalkAwayLockWorker(context: Context, params: WorkerParameters) : Coroutine
             }
         } ?: ApiResult.Error("Walk-away lock timed out")
 
+        accepted?.let { confirm(context, it) }
+
         if (result is ApiResult.Error && result.message == "Walk-away lock timed out") {
             preferencesManager.addCommandHistoryEntry(
                 CommandHistoryEntry(
@@ -167,6 +174,31 @@ class WalkAwayLockWorker(context: Context, params: WorkerParameters) : Coroutine
             Log.w(TAG, result.message)
             WalkAwayStatus.error(context, result.message)
         }
+    }
+
+    private class Accepted(val repository: VehicleRepository, val vehicle: Vehicle, val transactionId: String)
+
+    /** Accepted is not the same as done: ask Hyundai what the car did with it. Reading this doesn't wake the car. */
+    private suspend fun confirm(context: Context, sent: Accepted) {
+        repeat(6) {
+            delay(10_000L)
+            val v = sent.vehicle
+            when (runCatching {
+                sent.repository.checkCommandStatus(v.vin, v.regId, v.generation, v.brandIndicator, sent.transactionId)
+            }.getOrNull()) {
+                VehicleRepository.CommandProgress.SUCCESS -> {
+                    WalkAwayStatus.action(context, "The car confirmed it locked")
+                    return
+                }
+                VehicleRepository.CommandProgress.FAILED -> {
+                    WalkAwayStatus.error(context, "Hyundai accepted the lock but the car did not carry it out")
+                    WalkAwayNotifications.notifyEvent(context, "Car did not lock", "Hyundai accepted the request but the car didn't carry it out.")
+                    return
+                }
+                else -> Unit
+            }
+        }
+        WalkAwayStatus.action(context, "No answer from the car after 60 seconds")
     }
 
     private suspend fun selectedVehicle(
@@ -212,16 +244,18 @@ class WalkAwayLockWorker(context: Context, params: WorkerParameters) : Coroutine
         private const val TAG = "WalkAwayLock"
         private const val UNIQUE = "walk_away_lock"
         private const val KEY_QUEUED_AT = "queued_at"
+        private const val KEY_TEST = "test"
         private const val NOTIFICATION_ID = 7104
         private const val STALE_MS = 10 * 60_000L
         private val SETTLE_WAITS_MS = longArrayOf(8_000L, 12_000L, 20_000L)
 
-        fun enqueue(context: Context) {
+        /** [test] sends the lock straight away, without the Bluetooth trigger or the "is the car gone" check. */
+        fun enqueue(context: Context, test: Boolean = false) {
             val app = context.applicationContext
             val request = OneTimeWorkRequestBuilder<WalkAwayLockWorker>()
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                .setInputData(workDataOf(KEY_QUEUED_AT to System.currentTimeMillis()))
+                .setInputData(workDataOf(KEY_QUEUED_AT to System.currentTimeMillis(), KEY_TEST to test))
                 .build()
             try {
                 WorkManager.getInstance(app).enqueueUniqueWork(UNIQUE, ExistingWorkPolicy.REPLACE, request)

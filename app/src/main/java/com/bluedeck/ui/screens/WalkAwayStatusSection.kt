@@ -110,9 +110,24 @@ internal fun WalkAwayStatusSection() {
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         StatusLine("Background monitor", status.monitorState.ifBlank { "Not started yet" }, "")
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        SettingsRow(
+            label = "Test lock now", value = "",
+            hint = "Sends a real lock command the same way walk-away does, without waiting for Bluetooth.",
+            onClick = { com.bluedeck.automation.WalkAwayLockWorker.enqueue(context, test = true) }
+        )
         if (status.recent.isNotBlank()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            StatusLine("Recent Bluetooth events", "Newest first", status.recent)
+            SettingsRow(
+                label = "Share log", value = "",
+                hint = "Every Bluetooth event and lock step, with times.",
+                onClick = {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, status.recent)
+                    open(context, Intent.createChooser(send, "Share walk-away log"))
+                }
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            StatusLine("Log", "Newest first", status.recent)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         SettingsInfoRow("Nearby devices permission", if (btOk) "Allowed" else "Off")
